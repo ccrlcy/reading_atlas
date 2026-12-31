@@ -40,6 +40,13 @@ EXPECTED_GLB_BYTES = 1137732
 # hero reading table at x = -1.55, z = 2.2 — top spans x -2.03 .. -1.07, z 0.70 .. 3.70.
 TABLE_TOP_MAX_X = -1.07
 READER_HEIGHT_M = 1.70
+CTX_LOSS_PROBE = """(function(){
+  window.__ctxLost = 0;
+  document.addEventListener('webglcontextlost', function(e){
+    window.__ctxLost = (window.__ctxLost || 0) + 1;
+    console.warn('CTX_LOST ' + (e.target && e.target.id ? e.target.id : 'canvas'));
+  }, true);
+})();"""
 MOBILE_UA = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 "
     "(KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
@@ -54,6 +61,7 @@ class Collector:
         self.failed_requests = []
         self.bad_responses = []
         self.glb_responses = []
+        self.ctx_lost = []
 
     def attach(self, page):
         page.on("console", self._console)
@@ -82,8 +90,11 @@ class Collector:
     def _console(self, m):
         if m.type == "error":
             self.console_errors.append(m.text)
-        elif m.type == "warning" and "CONTEXT_LOST_WEBGL" not in m.text and "context lost" not in m.text:
-            self.console_warnings.append(m.text)
+        elif m.type == "warning":
+            if "CTX_LOST" in m.text:
+                self.ctx_lost.append(m.text)
+            elif "CONTEXT_LOST_WEBGL" not in m.text and "context lost" not in m.text:
+                self.console_warnings.append(m.text)
 
     def summary(self):
         return {
@@ -92,6 +103,7 @@ class Collector:
             "page_errors": self.page_errors,
             "failed_requests": self.failed_requests,
             "bad_responses": self.bad_responses,
+            "swiftshader_context_lost": len(self.ctx_lost),
         }
 
 
@@ -165,6 +177,7 @@ async def open_desktop_page(browser, url, collector):
     ctx = await browser.new_context(viewport={"width": 1280, "height": 720}, device_scale_factor=1)
     page = await ctx.new_page()
     collector.attach(page)
+    await page.add_init_script(CTX_LOSS_PROBE)
     await page.goto(url, wait_until="load", timeout=120000)
     await wait_ready(page)
     return ctx, page
@@ -180,6 +193,7 @@ async def open_mobile_page(browser, url, collector):
     )
     page = await ctx.new_page()
     collector.attach(page)
+    await page.add_init_script(CTX_LOSS_PROBE)
     await page.goto(url, wait_until="load", timeout=120000)
     await wait_ready(page)
     return ctx, page
@@ -199,14 +213,13 @@ async def group_required(p, url, out, collector, results):
 
 
 async def group_motion(p, url, out, collector, results):
-    """Idle-motion sampling + quality/theme toggles on a fresh cold load."""
+    """Idle-motion sampling on a fresh cold load (frames, not wall clock: the render
+    loop clamps dt to 0.05 s per frame, so 45 frames ≈ 2.25 s of scene time — half a
+    4.5 s breath period — even when SwiftShader renders at a few fps)."""
     browser = await p.chromium.launch(args=LAUNCH_ARGS)
     ctx, page = await open_desktop_page(browser, url, collector)
     await apply_state(page, "reader", "day")
 
-    # The render loop clamps dt to 0.05 s per frame, so under SwiftShader we advance by
-    # frames (45 frames ≈ 2.25 s of scene time — half a 4.5 s breath period) instead of
-    # wall-clock waits.
     samples = []
     for _ in range(45):
         samples.append(await page.evaluate("() => window.__readingAtlas.readerInfo().pose"))
@@ -222,6 +235,7 @@ async def group_motion(p, url, out, collector, results):
         "swayX": span("swayX"),
         "swayZ": span("swayZ"),
         "yaw": span("yaw"),
+        "contextLostEvents": await page.evaluate("() => window.__ctxLost || 0"),
     }
     motion["breathWithinDesign"] = bool(
         motion["breathScaleY"]["min"] >= 0.9955
@@ -230,8 +244,18 @@ async def group_motion(p, url, out, collector, results):
     )
     motion["yawDriftWithinDesign"] = bool(motion["yaw"]["range"] <= 0.013)
     print(f"[motion] {json.dumps(motion)}", flush=True)
+    results["motion"] = motion
+    await ctx.close()
+    await browser.close()
 
-    # Toggles: High → Standard (shadows off) → High → Dusk → Day
+
+async def group_toggles(p, url, out, collector, results):
+    """Quality + lighting toggles on a fresh cold load: High → Standard (shadows off,
+    reader stays loaded) → High → Dusk → Day."""
+    browser = await p.chromium.launch(args=LAUNCH_ARGS)
+    ctx, page = await open_desktop_page(browser, url, collector)
+    await apply_state(page, "reader", "day")
+
     await page.evaluate("() => window.__readingAtlas.setQuality('standard')")
     await frames(page, 2)
     st = await page.evaluate("() => window.__readingAtlas.stats()")
@@ -269,8 +293,8 @@ async def group_motion(p, url, out, collector, results):
         "castShadowFlag": inf["castShadow"],
         "receiveShadowFlag": inf["receiveShadow"],
     }
+    toggles["contextLostEvents"] = await page.evaluate("() => window.__ctxLost || 0")
     print(f"[toggles] {json.dumps(toggles)}", flush=True)
-    results["motion"] = motion
     results["toggles"] = toggles
     await ctx.close()
     await browser.close()
@@ -323,15 +347,15 @@ async def mobile_shot(page, out, name, preset, theme="day"):
     return {"shot": os.path.join(out, name), "stats": stats, "reader": info, "cue": cue, "preset": preset, "theme": theme}
 
 
-GROUPS = {"required": group_required, "motion": group_motion, "extras": group_extras, "mobile": group_mobile}
+GROUPS = {"required": group_required, "motion": group_motion, "toggles": group_toggles, "extras": group_extras, "mobile": group_mobile}
 
 
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", required=True)
     ap.add_argument("--out", default="/workspace/browser")
-    ap.add_argument("--groups", default="required,motion,mobile",
-                    help="comma list of: required, motion, extras, mobile (default required,motion,mobile)")
+    ap.add_argument("--groups", default="required,motion,toggles,extras,mobile",
+                    help="comma list of: required, motion, toggles, extras, mobile")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     groups = [g.strip() for g in args.groups.split(",") if g.strip()]
