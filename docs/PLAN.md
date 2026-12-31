@@ -14,8 +14,10 @@
 | **Library World 게임 기획** | 압박 없는 코지 3D 소셜 게임 구조, 5대 행동, 4~5등신 성인 친화형 캐릭터 방향 확정 | **완료** | `13bd053`, `d902a7a` |
 | **공식 기준 캐릭터 시트** | 20대 초반 남/여 3면 턴어라운드 시트 (오트밀·아이보리·세이지·탄 가죽) | **완료** | `f460ada` |
 | **Phase 1: 3D 버티컬 슬라이스** | **조지 피바디 도서관 (1878)** Three.js 실시간 앱 (61ft 아트리움, 5층 발코니, 32,084권 `InstancedMesh`, Day/Dusk, 빛기둥, 대리석 Fresnel 반사, 신규 에디토리얼 UI, 콘솔/셰이더 오류 0건) | **완료** | PR #2 (`50b86ba`) |
-| **Phase 1.5 (예정)** | 무료 라이브 배포(`workers.dev`), 주간 부제 가독성 보강, Blender Cycles 베이크드 GI 라이트맵 검토 | 대기 | — |
-| **Phase 2 (예정)** | 20대 남/여 캐릭터 3D 리깅/투입, `Idle/Walk/Turn/Sit/Stand/Read/Page Turn`, 책 펼치기 & 사색 타이머 | 대기 | — |
+| **Phase 1 무료 라이브 배포** | **`https://reading-atlas.ccrlcy.workers.dev`** (Cloudflare Workers Free, $0, 106/106 SHA256 일치, 오류 0건) | **완료** | `21d3b9a` |
+| **Phase 1.5 (예정)** | 주간 좌측 상단 부제 가독성 스크림, 난간/의자 디테일 보강, Blender Cycles 베이크드 GI 라이트맵 검토 | 대기 | — |
+| **Phase 2 명세 (완료)** | [`CHARACTER_SPEC.md`](CHARACTER_SPEC.md) — 4.5등신 체형·재질·폴리곤 예산·리깅 소켓·P0~P2 상태머신 | **완료** | 본 커밋 |
+| **Phase 2 구현 (예정)** | 20대 남/여 캐릭터 3D GLB 제작/투입, `Idle/Walk/Sit/Read/Page Turn`, 책 펼치기 & 사색 타이머 | 대기 | — |
 | **Phase 3 (예정)** | 문장·책 DB(퍼블릭 도메인), 문장 도감, 개인 기록장, 비언어 교류, 익명 한 줄 여백 노트 | 대기 | — |
 | **Phase 4 (예정)** | 다중 도서관 독립 로딩(래드클리프·아고라·롱룸·카페 등), 개인 서재·서점·공동 도서관 | 대기 | — |
 
@@ -83,8 +85,10 @@
 - [x] Phase 1 첫 3D 공간 확정 및 구현 (**조지 피바디 도서관**, PR #2 머지)
 - [x] 신규 UI 컬러 팔레트 및 그래픽 스펙 확정
 - [x] 20대 초반 남/여 기준 캐릭터 디자인 및 컨셉 시트 확정 (`docs/concepts/`)
-- [ ] Phase 1 무료 라이브 배포(`workers.dev`) 및 실기기 GPU 검증
+- [x] Phase 1 무료 라이브 배포 (`https://reading-atlas.ccrlcy.workers.dev`, `21d3b9a`)
+- [ ] 실기기(아이폰/PC GPU) 직접 체험 및 피드백 반영
 - [ ] Phase 1.5 그래픽 보강 (주간 좌측 상단 부제 가독성 스크림, Cycles 베이크드 GI 라이트맵 검토)
-- [ ] Phase 2 기준 캐릭터 3D 모델링·리깅 및 P0 동작(`Idle/Walk/Sit/Stand/Read/Page Turn`) 연동
+- [x] Phase 2 캐릭터 3D 모델링·리깅·P0 애니메이션 명세 (`docs/CHARACTER_SPEC.md`)
+- [ ] Phase 2 기준 캐릭터 3D GLB 투입 및 P0 동작 연동
 - [ ] 남은 원격 브랜치 `reading-atlas-world-product-plan` 정리 여부 확인
 - [ ] 커스텀 도메인 후보 결정
