@@ -1,0 +1,167 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+
+export interface CameraPreset {
+  id: string;
+  index: string;
+  label: string;
+  labelKo: string;
+  pos: [number, number, number];
+  target: [number, number, number];
+  fov: number;
+}
+
+export const CAMERA_PRESETS: CameraPreset[] = [
+  {
+    id: 'entrance',
+    index: '01',
+    label: 'Entrance',
+    labelKo: '입구 전경',
+    pos: [0, 2.45, 10.55],
+    target: [0, 7.1, -7.5],
+    fov: 62
+  },
+  {
+    id: 'aisle',
+    index: '02',
+    label: 'Central Aisle',
+    labelKo: '중앙 통로',
+    pos: [0, 1.72, 5.25],
+    target: [0, 2.55, -6.0],
+    fov: 58
+  },
+  {
+    id: 'table',
+    index: '03',
+    label: 'Reading Table',
+    labelKo: '열람 책상',
+    pos: [0.55, 1.62, 5.2],
+    target: [-1.65, 0.72, 2.25],
+    fov: 48
+  },
+  {
+    id: 'gallery',
+    index: '04',
+    label: 'Gallery · Tier 3',
+    labelKo: '3층 회랑',
+    pos: [4.5, 11.62, 6.6],
+    target: [-2.2, 9.0, -3.4],
+    fov: 60
+  },
+  {
+    id: 'lookup',
+    index: '05',
+    label: 'Skylight Look-Up',
+    labelKo: '천창 올려보기',
+    pos: [0.45, 1.5, 4.5],
+    target: [0.0, 14.4, -2.6],
+    fov: 74
+  }
+];
+
+interface Tween {
+  fromPos: THREE.Vector3;
+  toPos: THREE.Vector3;
+  fromTarget: THREE.Vector3;
+  toTarget: THREE.Vector3;
+  fromFov: number;
+  toFov: number;
+  t: number;
+  duration: number;
+}
+
+const easeInOutCubic = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+export class CameraRig {
+  readonly camera: THREE.PerspectiveCamera;
+  readonly controls: OrbitControls;
+  private tween: Tween | null = null;
+  private userInterrupted = false;
+  activePreset = CAMERA_PRESETS[0].id;
+
+  constructor(camera: THREE.PerspectiveCamera, domElement: HTMLElement) {
+    this.camera = camera;
+    this.controls = new OrbitControls(camera, domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.065;
+    this.controls.rotateSpeed = 0.55;
+    this.controls.zoomSpeed = 0.7;
+    this.controls.panSpeed = 0.6;
+    this.controls.minDistance = 0.6;
+    this.controls.maxDistance = 26;
+    this.controls.minPolarAngle = 0.08;
+    this.controls.maxPolarAngle = 3.05;
+    this.controls.screenSpacePanning = false;
+    this.controls.zoomToCursor = false;
+    this.controls.enablePan = true;
+
+    this.controls.addEventListener('start', () => {
+      if (this.tween) {
+        this.tween = null;
+        this.userInterrupted = true;
+      }
+    });
+  }
+
+  applyPreset(preset: CameraPreset, instant = false): void {
+    this.activePreset = preset.id;
+    const toPos = new THREE.Vector3(...preset.pos);
+    const toTarget = new THREE.Vector3(...preset.target);
+    if (instant) {
+      this.tween = null;
+      this.camera.position.copy(toPos);
+      this.controls.target.copy(toTarget);
+      this.camera.fov = preset.fov;
+      this.camera.updateProjectionMatrix();
+      this.controls.update();
+      return;
+    }
+    this.tween = {
+      fromPos: this.camera.position.clone(),
+      toPos,
+      fromTarget: this.controls.target.clone(),
+      toTarget,
+      fromFov: this.camera.fov,
+      toFov: preset.fov,
+      t: 0,
+      duration: 1.7
+    };
+    this.userInterrupted = false;
+  }
+
+  setViewport(aspect: number): void {
+    this.camera.aspect = aspect;
+    this.camera.updateProjectionMatrix();
+  }
+
+  update(dt: number): void {
+    if (this.tween) {
+      const tw = this.tween;
+      tw.t = Math.min(1, tw.t + dt / tw.duration);
+      const k = easeInOutCubic(tw.t);
+      this.camera.position.lerpVectors(tw.fromPos, tw.toPos, k);
+      this.controls.target.lerpVectors(tw.fromTarget, tw.toTarget, k);
+      const fov = tw.fromFov + (tw.toFov - tw.fromFov) * k;
+      if (Math.abs(fov - this.camera.fov) > 0.001) {
+        this.camera.fov = fov;
+        this.camera.updateProjectionMatrix();
+      }
+      if (tw.t >= 1) this.tween = null;
+    }
+    this.controls.update();
+
+    // keep the orbit target inside the building envelope
+    const t = this.controls.target;
+    t.x = THREE.MathUtils.clamp(t.x, -5.2, 5.2);
+    t.y = THREE.MathUtils.clamp(t.y, 0.3, 17.2);
+    t.z = THREE.MathUtils.clamp(t.z, -12.2, 12.2);
+  }
+
+  get isTweening(): boolean {
+    return this.tween !== null;
+  }
+
+  get wasInterrupted(): boolean {
+    return this.userInterrupted;
+  }
+}
