@@ -16,6 +16,8 @@ export type Quality = 'high' | 'standard';
 
 export interface PeabodyCallbacks {
   onFrame?: (frame: number) => void;
+  /** Called at the top of every rendered frame (dt clamped to 0.05 s), before camera/reader updates. */
+  onUpdate?: (dt: number, elapsed: number) => void;
 }
 
 export class PeabodyScene {
@@ -32,7 +34,7 @@ export class PeabodyScene {
 
   private canvas: HTMLCanvasElement;
   private books: BooksResult;
-  private furniture: FurnitureResult;
+  readonly furniture: FurnitureResult;
   private godrays: GodrayResult;
   private dust: DustResult;
   private lampHalos: HaloResult;
@@ -252,6 +254,7 @@ export class PeabodyScene {
 
   private renderOnce(dt: number): void {
     this.elapsed += dt;
+    this.callbacks.onUpdate?.(dt, this.elapsed);
     this.godrays.uniforms.uTime.value = this.elapsed;
     this.dust.uniforms.uTime.value = this.elapsed;
     this.cameraRig.update(dt);
