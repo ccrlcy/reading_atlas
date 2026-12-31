@@ -103,6 +103,12 @@ export class CameraRig {
   private userInterrupted = false;
   activePreset = CAMERA_PRESETS[0].id;
 
+  /* ---- Explore follow camera (Milestone 1) ---- */
+  private followMode = false;
+  private followPos = new THREE.Vector3();
+  private followTarget = new THREE.Vector3();
+  private followFov = 55;
+
   constructor(camera: THREE.PerspectiveCamera, domElement: HTMLElement) {
     this.camera = camera;
     this.controls = new OrbitControls(camera, domElement);
@@ -135,6 +141,7 @@ export class CameraRig {
   }
 
   applyPreset(preset: CameraPreset, instant = false): void {
+    if (this.followMode) this.setFollowMode(false);
     this.activePreset = preset.id;
     const toPos = new THREE.Vector3(...preset.pos);
     const toTarget = new THREE.Vector3(...preset.target);
@@ -162,12 +169,53 @@ export class CameraRig {
     this.userInterrupted = false;
   }
 
+  /**
+   * Switch between orbit mode and the third-person explore follow camera.
+   * Follow frames are fed by `updateFollow`; the orbit controls are parked so
+   * they cannot fight the follow position. The orbit envelope (including the
+   * `y >= 0.55` marble-floor clamp) still applies to every follow frame.
+   */
+  setFollowMode(active: boolean): void {
+    if (this.followMode === active) return;
+    this.followMode = active;
+    this.controls.enabled = !active;
+    if (active) {
+      this.tween = null;
+      this.followPos.copy(this.camera.position);
+      this.followTarget.copy(this.controls.target);
+    }
+  }
+
+  get isFollowing(): boolean {
+    return this.followMode;
+  }
+
+  /** Damped third-person follow frame; clamps to the atrium envelope & floor. */
+  updateFollow(desiredPos: THREE.Vector3, desiredTarget: THREE.Vector3, dt: number, fov = 55): void {
+    if (!this.followMode) return;
+    const kp = 1 - Math.exp(-3.4 * dt);
+    const kt = 1 - Math.exp(-5.2 * dt);
+    this.followFov = fov;
+    this.followPos.lerp(desiredPos, kp);
+    this.followTarget.lerp(desiredTarget, kt);
+    this.camera.position.copy(this.followPos);
+    this.clampCamera();
+    this.followPos.copy(this.camera.position);
+    this.controls.target.copy(this.followTarget);
+    if (Math.abs(this.camera.fov - this.followFov) > 0.01) {
+      this.camera.fov += (this.followFov - this.camera.fov) * kp;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.lookAt(this.followTarget);
+  }
+
   setViewport(aspect: number): void {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
   }
 
   update(dt: number): void {
+    if (this.followMode) return;
     if (this.tween) {
       const tw = this.tween;
       tw.t = Math.min(1, tw.t + dt / tw.duration);

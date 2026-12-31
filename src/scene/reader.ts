@@ -50,6 +50,32 @@ const GAZE_AMPLITUDE = 0.006; // rad (≈ 0.34°) around the placement yaw
 /* PBR tuning per lighting theme (scene.environmentIntensity is 0.36 day / 0.10 dusk). */
 const ENV_INTENSITY: Record<ThemeMode, number> = { day: 0.55, dusk: 1.35 };
 
+/**
+ * High-level pose states from docs/CHARACTER_SPEC.md §4. When a rigged GLB
+ * with an AnimationMixer is attached later (`attachAnimationMixer`), each state
+ * crossfades to the matching clip name; until then the procedural idle / walk /
+ * sit approximation below drives the static mesh.
+ */
+export type ReaderPoseState = 'idle' | 'walk' | 'sit' | 'read' | 'wave' | 'nod';
+const STATE_CLIP_NAMES: Record<ReaderPoseState, string[]> = {
+  idle: ['Idle_Stand', 'Idle'],
+  walk: ['Walk', 'Hold_Book_Walk'],
+  sit: ['Idle_Sit', 'Sit_Enter', 'Sit'],
+  read: ['Read_Open', 'Read'],
+  wave: ['Wave'],
+  nod: ['Nod', 'Bow']
+};
+
+/** Locomotion inputs pushed by the explore controller each frame. */
+export interface ReaderLocomotion {
+  moving: boolean;
+  speed: number;
+  stridePhase: number;
+}
+
+/** Seated approximation: the static standing mesh sinks so its hips rest on the 0.45 m seat. */
+export const SEAT_SINK_M = 0.32;
+
 export interface ReaderMetrics {
   loaded: boolean;
   error: string | null;
@@ -83,6 +109,23 @@ export class ReaderCharacter {
   private materials: THREE.MeshStandardMaterial[] = [];
   private baseYaw: number = READER_PLACEMENT.yaw + MODEL_FORWARD_CORRECTION;
   private theme: ThemeMode = 'day';
+
+  /* ---- Phase 2 gameplay hooks (Milestone 1: walk · sit · read) ---- */
+  /** Live facing yaw driven by the explore controller (external facing). */
+  private facingYaw: number = this.baseYaw;
+  private externalFacing = false;
+  private walkTarget = false;
+  private walkBlend = 0;
+  private stridePhase = 0;
+  private seatedTarget = false;
+  private seatBlend = 0;
+  private seatHeight = 0.45;
+  private reading = false;
+  private poseState: ReaderPoseState = 'idle';
+  private poseListeners = new Set<(state: ReaderPoseState) => void>();
+  private animMixer: THREE.AnimationMixer | null = null;
+  private animActions = new Map<string, THREE.AnimationAction>();
+  private currentAction: THREE.AnimationAction | null = null;
   private metrics: ReaderMetrics = {
     loaded: false,
     error: null,
@@ -236,26 +279,141 @@ export class ReaderCharacter {
   }
 
   /** Live idle-motion values (for verification that the breathing/sway is running). */
-  getPose(): { breathScaleY: number; swayX: number; swayZ: number; yaw: number } {
+  getPose(): {
+    breathScaleY: number;
+    swayX: number;
+    swayZ: number;
+    yaw: number;
+    walkBlend: number;
+    seatBlend: number;
+    state: ReaderPoseState;
+  } {
     return {
       breathScaleY: Number(this.breath.scale.y.toFixed(6)),
       swayX: Number(this.sway.rotation.x.toFixed(6)),
       swayZ: Number(this.sway.rotation.z.toFixed(6)),
-      yaw: Number(this.group.rotation.y.toFixed(6))
+      yaw: Number(this.group.rotation.y.toFixed(6)),
+      walkBlend: Number(this.walkBlend.toFixed(3)),
+      seatBlend: Number(this.seatBlend.toFixed(3)),
+      state: this.poseState
     };
   }
 
-  /** Idle motion driven by the render loop's elapsed seconds. */
-  update(_dt: number, elapsed: number): void {
+  /** Height of the crown of the head in world space (used by the presence halo). */
+  getHeadY(): number {
+    return this.group.position.y + this.sway.position.y + READER_HEIGHT + 0.06;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Explore-mode hooks (Milestone 1) — facing, walk cycle, seat pose    */
+  /* ------------------------------------------------------------------ */
+
+  /** Set the live facing yaw from the explore controller. */
+  setFacingYaw(yaw: number): void {
+    this.facingYaw = yaw;
+    this.externalFacing = true;
+    this.group.rotation.y = yaw;
+  }
+
+  /** Hand facing back to the idle gaze drift, keeping the last walked direction. */
+  releaseFacing(): void {
+    this.baseYaw = this.facingYaw;
+    this.externalFacing = false;
+  }
+
+  setLocomotion(loc: ReaderLocomotion): void {
+    this.walkTarget = loc.moving;
+    this.stridePhase = loc.stridePhase;
+    this.refreshPoseState();
+  }
+
+  setSeated(seated: boolean, seatHeight = 0.45): void {
+    this.seatedTarget = seated;
+    this.seatHeight = seatHeight;
+    this.refreshPoseState();
+  }
+
+  setReading(reading: boolean): void {
+    this.reading = reading;
+    this.refreshPoseState();
+  }
+
+  /** Optional AnimationMixer bridge for the rigged A-pose GLB (docs/CHARACTER_SPEC.md). */
+  attachAnimationMixer(mixer: THREE.AnimationMixer, clips: THREE.AnimationClip[]): void {
+    this.animMixer = mixer;
+    this.animActions.clear();
+    for (const clip of clips) this.animActions.set(clip.name, mixer.clipAction(clip));
+    this.currentAction = null;
+    this.applyClipForState(this.poseState, true);
+  }
+
+  onPoseChange(listener: (state: ReaderPoseState) => void): () => void {
+    this.poseListeners.add(listener);
+    return () => this.poseListeners.delete(listener);
+  }
+
+  private refreshPoseState(): void {
+    const next: ReaderPoseState = this.reading
+      ? 'read'
+      : this.walkTarget
+        ? 'walk'
+        : this.seatedTarget
+          ? 'sit'
+          : 'idle';
+    if (next === this.poseState) return;
+    this.poseState = next;
+    this.applyClipForState(next, false);
+    this.poseListeners.forEach((fn) => fn(next));
+  }
+
+  private applyClipForState(state: ReaderPoseState, instant: boolean): void {
+    if (!this.animMixer) return;
+    let action: THREE.AnimationAction | null = null;
+    for (const name of STATE_CLIP_NAMES[state]) {
+      const found = this.animActions.get(name);
+      if (found) {
+        action = found;
+        break;
+      }
+    }
+    if (!action || action === this.currentAction) return;
+    action.reset().setEffectiveWeight(1).play();
+    if (this.currentAction && !instant) this.currentAction.crossFadeTo(action, 0.22, false);
+    else if (this.currentAction && instant) this.currentAction.stop();
+    this.currentAction = action;
+  }
+
+  /** Idle / walk / seated motion driven by the render loop's elapsed seconds. */
+  update(dt: number, elapsed: number): void {
     if (!this.model) return;
+    if (this.animMixer) this.animMixer.update(dt);
+
+    const blend = 1 - Math.exp(-8 * dt);
+    this.walkBlend += ((this.walkTarget ? 1 : 0) - this.walkBlend) * blend;
+    this.seatBlend += ((this.seatedTarget ? 1 : 0) - this.seatBlend) * (1 - Math.exp(-6 * dt));
+
     const w = (Math.PI * 2) / BREATH_PERIOD_S;
     // ±0.4 % vertical breathing, growing upward from the soles (origin y = 0).
-    this.breath.scale.y = 1 + BREATH_AMPLITUDE * Math.sin(w * elapsed);
+    this.breath.scale.y = 1 + BREATH_AMPLITUDE * Math.sin(w * elapsed) * (1 - 0.45 * this.seatBlend);
 
-    // Faint weight shift + a slow, almost imperceptible glance drift.
-    this.sway.rotation.x = SWAY_AMPLITUDE_X * Math.sin((Math.PI * 2 * elapsed) / SWAY_PERIOD_X_S + 0.6);
-    this.sway.rotation.z = SWAY_AMPLITUDE_Z * Math.sin((Math.PI * 2 * elapsed) / SWAY_PERIOD_Z_S);
-    this.group.rotation.y = this.baseYaw + GAZE_AMPLITUDE * Math.sin((Math.PI * 2 * elapsed) / GAZE_PERIOD_S);
+    // Idle: faint weight shift + slow glance drift.
+    const idleSwayX = SWAY_AMPLITUDE_X * Math.sin((Math.PI * 2 * elapsed) / SWAY_PERIOD_X_S + 0.6);
+    const idleSwayZ = SWAY_AMPLITUDE_Z * Math.sin((Math.PI * 2 * elapsed) / SWAY_PERIOD_Z_S);
+    // Walk: gentle vertical bob + stride lean toward the leading side.
+    const stride = Math.sin(this.stridePhase);
+    const bob = Math.abs(Math.sin(this.stridePhase)) * 0.016 * this.walkBlend;
+    this.sway.position.y = bob;
+    this.sway.rotation.x =
+      idleSwayX * (1 - this.walkBlend) + 0.056 * this.walkBlend + 0.05 * this.seatBlend * (1 - this.walkBlend);
+    this.sway.rotation.z = idleSwayZ * (1 - this.walkBlend) + stride * 0.034 * this.walkBlend + 0.018 * this.seatBlend;
+
+    // Facing: explore owns yaw while walking; otherwise the idle glance drifts around the base yaw.
+    const gaze = GAZE_AMPLITUDE * (1 - this.walkBlend);
+    this.group.rotation.y = (this.externalFacing ? this.facingYaw : this.baseYaw) + gaze * Math.sin((Math.PI * 2 * elapsed) / GAZE_PERIOD_S);
+
+    // Seated approximation for the static mesh: sink the figure so the hips meet the 0.45 m seat.
+    const sink = SEAT_SINK_M - (this.seatHeight - 0.45);
+    this.group.position.y = -sink * this.seatBlend;
   }
 
   setTheme(mode: ThemeMode, _instant = false): void {

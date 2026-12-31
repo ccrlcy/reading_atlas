@@ -81,12 +81,27 @@ python3 scripts/capture.py            # → /workspace/browser/reading-atlas-pea
 - **재질**: `envMapIntensity` Day 0.55 / Dusk 1.35, normalScale 0.9 — 6500K 주간·2700K 황혼 모두에서 과노출·암부 없음.
 - **검증**: `scripts/verify_phase2_reader.py` (Playwright, 라이브) — 콘솔/페이지/네트워크 오류 0, GLB 200·1,137,732 B, 호흡 진폭 실측, 품질/테마 토글, 스크린샷 4종.
 
+### Phase 2 Core Gameplay v1 — Milestones 1~4 (2027-01-01, `feat/core-gameplay-v1`)
+
+| 단계 | 파일 | 내용 |
+| --- | --- | --- |
+| **M1 · 걷기 & 추적 카메라** | `src/game/movement.ts` · `src/ui/joystick.ts` · `src/scene/cameraRig.ts` · `src/scene/reader.ts` | `WALK` 토글 → 3인칭 추적 카메라(천장·벽·대리석 바닥 `y ≥ 0.55` 클램프 유지). WASD/방향키 + 터치 전용 헤어라인 조이스틱. 아트리움 경계 `x ±5.1 · z ±12.8`, 책상 8개·의자 24개 AABB 충돌(축별 슬라이드). 이동 방향 부드러운 회전 + 보행 밥/스트라이드 리안, `AnimationMixer` 연결 훅(`attachAnimationMixer`) 포함. |
+| **M2 · 앉기·고전 리더·사색 타이머·앰비언트** | `src/game/anchors.ts` · `src/game/quotes.ts` · `src/game/audio.ts` · `src/ui/bookReader.ts` | `InteractableAnchor` 39곳(좌석 24 · 좌석 높이 0.45 m, 책상 열람 8, 서가 6, 끝단 포털 1). 근접 시 `[E] Sit / Read` 칩(모바일 Tap). 12편 퍼블릭 도메인 명문장(EN 원문 + 국역 + 해설 + 출처)을 넘기는 Classic Book Reader 시트. 5/15/25분 사색 타이머(헤어라인 진행 바 + 부드러운 차임). 절차적 Web Audio 앰비언트(기본 OFF, 상단 `Sound` 토글 — 홀 룸톤·천창 빗소리·페이지 넘김·차임). |
+| **M3 · 문장 도감 & 여백 노트** | `src/game/journal.ts` · `src/ui/journalDrawer.ts` | `localStorage` 키 `reading_atlas_journal_v1`에 문장 도감·한 줄 여백 노트·사색 누적 시간·아틀라스 방문/저장 표시. `MY STUDY` 시트에서 모은 문장·노트·총 사색 분 확인, 원클릭 Markdown(.md) 내보내기. |
+| **M4 · 아틀라스 40 & 비언어 교류** | `src/ui/atlasDrawer.ts` · `src/game/social.ts` · `src/ui/presenceBar.ts` · `public/data/libraries.json` | 40곳 세계 도서관·철학 광장 메타데이터(슬림 51 KB, 빌드에 포함되지 않고 `fetch`). 시대별 탭(Ancient 4 · Medieval/Baroque 11 · Modern 20 · Philosophy Plaza/Cafe 5), 실제 건축 메타·스펙 펼치기, 방문/저장 표시. George Peabody만 `LIVE`, 나머지 39곳은 `Coming Soon`(가짜 링크 0). `Wave / Nod / Sit Quietly` 비언어 인사 칩 + 머리 위 미니멀 헤일로 링, 향후 Durable Objects 멀티플레이용 `PresenceTransport` 인터페이스. |
+
+**조작**: `WALK` 버튼(또는 프리셋 클릭으로 Orbit 복귀) · `WASD`/방향키 · `E` 상호작용 · 모바일 터치 조이스틱과 프롬프트 칩 탭 · `Esc` 시트 닫기 · `H` UI 숨기기.
+
+**검증**: `python3 scripts/verify_core_gameplay_v1.py` — 로컬 `dist/`를 정적 서빙해 Playwright(데스크톱 1280×720 High/Standard 2그룹 + 모바일 360×640 Standard)로 검증합니다.
+콘솔/페이지/네트워크/셰이더 오류 0, 걷기 이동·카메라 바닥 클램프(`camY ≥ 0.55`)·충돌 정지, 리더 페이지 넘김·문장/여백 노트 저장·타이머, `MY STUDY` 표시·Markdown 다운로드, `ATLAS · 40` 40개 로딩·1 LIVE/39 Coming Soon·링크 0, 좌석 앉기/일어서기·서가·포털, 모바일 겹침 0을 확인하고 `/workspace/browser/reading-atlas-v1-{walk,bookreader,atlas,mobile,study}.png`를 캡처합니다.
+
 ### 알려진 한계 (Phase 1.5 업그레이드 후보)
 
 - 간접광은 셰이더 세로 광량 그라디언트 + 바운스 방향광 근사이며, Blender Cycles 베이크드 라이트맵(1024²–2048²)은 아직 없습니다.
 - 주철 기둥 머리·난간 프릿워크는 절차적 지오메트리/텍스처 수준이며, 스캔 PBR(Poly Haven CC0)이나 수제 노멀맵은 아직 적용하지 않았습니다.
-- 책은 InstancedMesh 박스 + 장정 텍스처(32,084권)로, 개별 양장본 모델·페이지 넘김은 Phase 2 범위입니다.
-- 걷기 이동·3D 책 펼치기·앰비언트 오디오·여백 노트는 Phase 2–3 로드맵입니다.
+- 책은 InstancedMesh 박스 + 장정 텍스처(32,084권)로, 개별 양장본 모델·페이지 넘김은 이후 범위입니다.
+- 캐릭터는 아직 정적 GLB라 걷기·앉기는 절차적 근사(보행 밥·리안, 좌석 침강)이며, 리깅된 A-포즈 GLB가 들어오면 `ReaderCharacter.attachAnimationMixer(mixer, clips)`로 `Idle_Stand / Walk / Idle_Sit / Read_Open` 클립을 바로 연결할 수 있습니다.
+- 아틀라스 39곳은 `Coming Soon` 표기만 하며 3D 공간은 아직 없습니다.
 
 ## 문서
 - [`docs/PLAN.md`](docs/PLAN.md) — 초기 컨셉, 시장 벤치마크, UX 루프, 로드맵

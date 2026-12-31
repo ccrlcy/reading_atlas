@@ -5,32 +5,54 @@ export interface OverlayCallbacks {
   onTheme: (mode: 'day' | 'dusk') => void;
   onQuality: (q: 'high' | 'standard') => void;
   onHide: (hidden: boolean) => void;
+  onWalk: (on: boolean) => void;
+  onToggleDrawer: (id: string) => void;
+  onSound: () => void;
+  onPrompt: () => void;
 }
 
 export class Overlay {
   private cb: OverlayCallbacks;
-  private chrome: HTMLElement;
+  readonly chromeEl: HTMLElement;
+  readonly scrimEl: HTMLElement;
+  readonly promptEl: HTMLButtonElement;
+  readonly joystickRootEl: HTMLElement;
+  readonly presenceRootEl: HTMLElement;
+
   private dossier: HTMLElement;
-  private scrim: HTMLElement;
   private showUiBtn: HTMLButtonElement;
-  private drawerBtn: HTMLButtonElement;
+  private walkBtn: HTMLButtonElement;
+  private soundBtn: HTMLButtonElement;
+  private soundLong: HTMLElement;
+  private promptKey: HTMLElement;
+  private promptLabel: HTMLElement;
   private presetBtns: Map<string, HTMLButtonElement> = new Map();
   private themeBtns: Map<string, HTMLButtonElement> = new Map();
   private qualityBtns: Map<string, HTMLButtonElement> = new Map();
+  private drawerBtns: Map<string, HTMLButtonElement> = new Map();
   private presetsWrap: HTMLElement;
   private presetsNav: HTMLElement;
   private uiHidden = false;
-  private drawerOpen = false;
+  private dossierOpen = false;
+  private walking = false;
+  private touch = false;
 
   constructor(root: HTMLElement, cb: OverlayCallbacks) {
     this.cb = cb;
-    root.innerHTML = this.template();
+    root.insertAdjacentHTML('beforeend', this.template());
 
-    this.chrome = root.querySelector<HTMLElement>('#chrome')!;
+    this.chromeEl = root.querySelector<HTMLElement>('#chrome')!;
+    this.scrimEl = root.querySelector<HTMLElement>('#scrim')!;
     this.dossier = root.querySelector<HTMLElement>('#dossier')!;
-    this.scrim = root.querySelector<HTMLElement>('#scrim')!;
     this.showUiBtn = root.querySelector<HTMLButtonElement>('#show-ui')!;
-    this.drawerBtn = root.querySelector<HTMLButtonElement>('[data-action="drawer"]')!;
+    this.walkBtn = root.querySelector<HTMLButtonElement>('#btn-walk')!;
+    this.soundBtn = root.querySelector<HTMLButtonElement>('#btn-sound')!;
+    this.soundLong = root.querySelector<HTMLElement>('[data-sound-long]')!;
+    this.promptEl = root.querySelector<HTMLButtonElement>('#prompt-chip')!;
+    this.promptKey = root.querySelector<HTMLElement>('[data-prompt-key]')!;
+    this.promptLabel = root.querySelector<HTMLElement>('[data-prompt-label]')!;
+    this.joystickRootEl = root.querySelector<HTMLElement>('#joystick-root')!;
+    this.presenceRootEl = root.querySelector<HTMLElement>('#presence-root')!;
     this.presetsWrap = root.querySelector<HTMLElement>('.presets-wrap')!;
     this.presetsNav = root.querySelector<HTMLElement>('.presets')!;
 
@@ -52,13 +74,17 @@ export class Overlay {
       btn.addEventListener('click', () => this.cb.onQuality(q));
     });
 
-    this.drawerBtn.addEventListener('click', () => this.setDrawerOpen(!this.drawerOpen));
-    root.querySelector<HTMLButtonElement>('.dossier__close')!.addEventListener('click', () => this.setDrawerOpen(false));
-    this.scrim.addEventListener('click', () => this.setDrawerOpen(false));
-    root.querySelector<HTMLButtonElement>('[data-action="hide"]')!.addEventListener('click', () => {
-      this.setDrawerOpen(false);
-      this.cb.onHide(true);
+    root.querySelectorAll<HTMLButtonElement>('[data-drawer]').forEach((btn) => {
+      const id = btn.dataset.drawer!;
+      this.drawerBtns.set(id, btn);
+      btn.addEventListener('click', () => this.cb.onToggleDrawer(id));
     });
+
+    this.walkBtn.addEventListener('click', () => this.cb.onWalk(!this.walking));
+    this.soundBtn.addEventListener('click', () => this.cb.onSound());
+    this.promptEl.addEventListener('click', () => this.cb.onPrompt());
+
+    root.querySelector<HTMLButtonElement>('[data-action="hide"]')!.addEventListener('click', () => this.cb.onHide(true));
     this.showUiBtn.addEventListener('click', () => this.cb.onHide(false));
 
     this.presetsNav.addEventListener('scroll', () => this.updatePresetCue(), { passive: true });
@@ -67,11 +93,8 @@ export class Overlay {
     requestAnimationFrame(() => this.updatePresetCue());
 
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        if (this.drawerOpen) this.setDrawerOpen(false);
-      }
-      if (e.key === 'h' || e.key === 'H') {
-        if (!(e.target instanceof HTMLInputElement)) this.cb.onHide(!this.uiHidden);
+      if ((e.key === 'h' || e.key === 'H') && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
+        this.cb.onHide(!this.uiHidden);
       }
     });
   }
@@ -92,11 +115,26 @@ export class Overlay {
         </header>
 
         <nav class="top-nav" aria-label="View options">
-          <button class="nav-btn" type="button" data-action="drawer" aria-expanded="false" aria-controls="dossier">
-            <span class="long">Architectural Dossier</span><span class="short">Dossier</span>
+          <button class="nav-btn nav-btn--walk" id="btn-walk" type="button" data-action="walk" aria-pressed="false" title="Explore on foot (WASD / joystick)">
+            <span class="long">Walk</span><span class="short">Walk</span>
           </button>
           <span class="v-rule" aria-hidden="true"></span>
-          <button class="nav-btn" type="button" data-action="hide">Hide UI</button>
+          <button class="nav-btn" id="btn-atlas" type="button" data-drawer="atlas" aria-expanded="false">
+            <span class="long">Atlas · 40</span><span class="short">Atlas</span>
+          </button>
+          <button class="nav-btn" id="btn-study" type="button" data-drawer="study" aria-expanded="false">
+            <span class="long">My Study</span><span class="short">Study</span>
+          </button>
+          <button class="nav-btn" id="btn-dossier" type="button" data-drawer="dossier" aria-expanded="false">
+            <span class="long">Dossier</span><span class="short">Dossier</span>
+          </button>
+          <span class="v-rule" aria-hidden="true"></span>
+          <button class="nav-btn nav-btn--sound" id="btn-sound" type="button" data-action="sound" aria-pressed="false" title="Toggle library ambience">
+            <span class="sound-mark" aria-hidden="true"></span><span class="long" data-sound-long>Sound · Off</span><span class="short">Sound</span>
+          </button>
+          <button class="nav-btn" type="button" data-action="hide">
+            <span class="long">Hide UI</span><span class="short">Hide</span>
+          </button>
         </nav>
 
         <footer class="bottom">
@@ -115,6 +153,15 @@ export class Overlay {
             </div>
           </div>
         </footer>
+
+        <div class="presence-root" id="presence-root"></div>
+
+        <button class="prompt-chip" id="prompt-chip" type="button" hidden>
+          <span class="prompt-chip__key" data-prompt-key>E</span>
+          <span class="prompt-chip__label" data-prompt-label></span>
+        </button>
+
+        <div class="joystick-root" id="joystick-root" hidden></div>
       </div>
 
       <div class="scrim" id="scrim"></div>
@@ -155,7 +202,7 @@ export class Overlay {
 
           <section class="credits">
             <h3>Credits &amp; Method</h3>
-            <p>Geometry, marble, wood, fretwork and laylight maps are generated procedurally in the browser — no third-party textures. The reader figure is a Reading Atlas original 3D character (Tripo image-to-3D, optimized to 35,980 tris with 1024² WebP PBR maps). Built with Three.js (MIT). Typefaces: Newsreader, Hahmlet, Inter, Pretendard, IBM Plex Mono (SIL OFL). Reading Atlas · Phase 1 vertical slice + Phase 2 reader.</p>
+            <p>Geometry, marble, wood, fretwork and laylight maps are generated procedurally in the browser — no third-party textures. The reader figure is a Reading Atlas original 3D character (Tripo image-to-3D, optimized to 35,980 tris with 1024² WebP PBR maps). Built with Three.js (MIT). Typefaces: Newsreader, Hahmlet, Inter, Pretendard, IBM Plex Mono (SIL OFL). Reading Atlas · Phase 1 vertical slice + Phase 2 core gameplay (walk · sit · read · study · atlas).</p>
           </section>
         </div>
       </aside>
@@ -200,18 +247,63 @@ export class Overlay {
     this.qualityBtns.forEach((btn, key) => btn.classList.toggle('is-active', key === q));
   }
 
-  setDrawerOpen(open: boolean): void {
-    this.drawerOpen = open;
+  setWalking(on: boolean): void {
+    this.walking = on;
+    this.walkBtn.classList.toggle('is-active', on);
+    this.walkBtn.setAttribute('aria-pressed', String(on));
+  }
+
+  setSound(on: boolean): void {
+    this.soundBtn.classList.toggle('is-active', on);
+    this.soundBtn.setAttribute('aria-pressed', String(on));
+    this.soundBtn.setAttribute('aria-label', on ? 'Library ambience on' : 'Library ambience off');
+    this.soundLong.textContent = on ? 'Sound · On' : 'Sound · Off';
+  }
+
+  setPrompt(label: string | null): void {
+    if (label) {
+      this.promptLabel.textContent = label;
+      this.promptEl.hidden = false;
+    } else {
+      this.promptEl.hidden = true;
+    }
+  }
+
+  setTouch(touch: boolean): void {
+    this.touch = touch;
+    this.promptEl.dataset.input = touch ? 'touch' : 'key';
+    this.promptKey.textContent = touch ? 'Tap' : 'E';
+  }
+
+  get isTouch(): boolean {
+    return this.touch;
+  }
+
+  setDossierOpen(open: boolean): void {
+    this.dossierOpen = open;
     this.dossier.classList.toggle('is-open', open);
     this.dossier.setAttribute('aria-hidden', String(!open));
-    this.scrim.classList.toggle('is-open', open);
-    this.drawerBtn.setAttribute('aria-expanded', String(open));
+  }
+
+  isDossierOpen(): boolean {
+    return this.dossierOpen;
+  }
+
+  setActiveDrawer(id: string | null): void {
+    this.drawerBtns.forEach((btn, key) => {
+      const active = key === id;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-expanded', String(active));
+    });
   }
 
   setUiHidden(hidden: boolean): void {
     this.uiHidden = hidden;
-    this.chrome.classList.toggle('is-hidden', hidden);
+    this.chromeEl.classList.toggle('is-hidden', hidden);
     this.showUiBtn.hidden = !hidden;
-    if (hidden) this.setDrawerOpen(false);
+  }
+
+  get isUiHidden(): boolean {
+    return this.uiHidden;
   }
 }

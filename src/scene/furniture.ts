@@ -5,6 +5,16 @@ import { makeInstanced, mat4, UNIT_BOX } from './geometry-utils';
 import type { MaterialSet } from './materials';
 import { createLightPoolTexture, mulberry32 } from './textures';
 
+export interface SeatSpot {
+  /** Seat centre on the floor plan (metres). */
+  x: number;
+  z: number;
+  /** Facing angle (radians) — 0 faces +Z, the chair faces its reading table. */
+  yaw: number;
+  tableX: number;
+  tableZ: number;
+}
+
 export interface FurnitureResult {
   group: THREE.Group;
   lampPositions: THREE.Vector3[];
@@ -12,10 +22,14 @@ export interface FurnitureResult {
   poolMat: THREE.MeshBasicMaterial;
   castShadowMeshes: THREE.Mesh[];
   receiveShadowMeshes: THREE.Mesh[];
+  /** Deterministic reading-chair positions (same jitter as the chair meshes). */
+  seats: SeatSpot[];
 }
 
-const TABLE_Z = [-6.6, -2.2, 2.2, 6.6];
-const TABLE_X = [-1.55, 1.55];
+export const TABLE_Z = [-6.6, -2.2, 2.2, 6.6];
+export const TABLE_X = [-1.55, 1.55];
+/** Half extents of a reading table top (0.96 × 3.0 m). */
+export const TABLE_HALF = { x: 0.48, z: 1.5 } as const;
 
 function childMatrix(
   cx: number,
@@ -41,6 +55,7 @@ export function buildFurniture(mats: MaterialSet, aniso: number): FurnitureResul
   const rng = mulberry32(424242);
   const castShadowMeshes: THREE.Mesh[] = [];
   const receiveShadowMeshes: THREE.Mesh[] = [];
+  const seats: SeatSpot[] = [];
 
   const lampPositions: THREE.Vector3[] = [];
   const sconcePositions: THREE.Vector3[] = [];
@@ -104,6 +119,7 @@ export function buildFurniture(mats: MaterialSet, aniso: number): FurnitureResul
         const cx = chairX + (rng() - 0.5) * 0.07;
         const jitter = (rng() - 0.5) * 0.14;
         const rot = ry + jitter;
+        seats.push({ x: cx, z: cz, yaw: rot, tableX: tx, tableZ: tz });
         seatMats.push(childMatrix(cx, cz, rot, 0, 0.47, 0, 0.46, 0.055, 0.46));
         backMats.push(childMatrix(cx, cz, rot, 0, 0.73, -0.215, 0.44, 0.42, 0.05, -0.06, 0));
         for (const lx of [-0.19, 0.19]) {
@@ -278,5 +294,5 @@ export function buildFurniture(mats: MaterialSet, aniso: number): FurnitureResul
   group.add(makeInstanced(sconceGeo, mats.sconceGlobe, sconceMats));
   group.add(makeInstanced(cylUnit, mats.lampBrass, sconceHolder));
 
-  return { group, lampPositions, sconcePositions, poolMat, castShadowMeshes, receiveShadowMeshes };
+  return { group, lampPositions, sconcePositions, poolMat, castShadowMeshes, receiveShadowMeshes, seats };
 }
