@@ -1,6 +1,21 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { DIM, SHELF_X, SHELF_Z } from './dimensions';
 
+/**
+ * Hard envelope for the camera in scene space (metres). The camera must never
+ * drop below the marble floor (an orbit drag upward used to push it under the
+ * tables), never rise through the laylight, and never leave the shelf-lined
+ * interior of the atrium.
+ */
+export const CAMERA_BOUNDS = {
+  minX: -(SHELF_X - 0.45),
+  maxX: SHELF_X - 0.45,
+  minY: 0.55,
+  maxY: DIM.height - 1.3,
+  minZ: -(SHELF_Z - 0.45),
+  maxZ: SHELF_Z - 0.45
+} as const;
 export interface CameraPreset {
   id: string;
   index: string;
@@ -101,6 +116,13 @@ export class CameraRig {
         this.userInterrupted = true;
       }
     });
+
+    // OrbitControls also calls update() from its own pointer/wheel handlers,
+    // outside the render loop — clamp right there too so the camera position is
+    // never transiently outside the envelope, not even between frames.
+    this.controls.addEventListener('change', () => {
+      if (this.clampCamera()) this.camera.lookAt(this.controls.target);
+    });
   }
 
   applyPreset(preset: CameraPreset, instant = false): void {
@@ -114,6 +136,8 @@ export class CameraRig {
       this.camera.fov = preset.fov;
       this.camera.updateProjectionMatrix();
       this.controls.update();
+      this.clampCamera();
+      this.camera.lookAt(this.controls.target);
       return;
     }
     this.tween = {
@@ -147,6 +171,7 @@ export class CameraRig {
         this.camera.updateProjectionMatrix();
       }
       if (tw.t >= 1) this.tween = null;
+      this.clampCamera();
     }
     this.controls.update();
 
@@ -155,6 +180,22 @@ export class CameraRig {
     t.x = THREE.MathUtils.clamp(t.x, -5.2, 5.2);
     t.y = THREE.MathUtils.clamp(t.y, 0.3, 17.2);
     t.z = THREE.MathUtils.clamp(t.z, -12.2, 12.2);
+
+    // hard floor / ceiling / wall clamp on every frame, right after the orbit
+    // has moved the camera — then re-aim at the (clamped) target so the view
+    // keeps framing the room instead of snapping sideways when the clamp hits.
+    if (this.clampCamera()) this.camera.lookAt(t);
+  }
+
+  /** Returns true when any axis had to be clamped. */
+  private clampCamera(): boolean {
+    const p = this.camera.position;
+    const x = THREE.MathUtils.clamp(p.x, CAMERA_BOUNDS.minX, CAMERA_BOUNDS.maxX);
+    const y = THREE.MathUtils.clamp(p.y, CAMERA_BOUNDS.minY, CAMERA_BOUNDS.maxY);
+    const z = THREE.MathUtils.clamp(p.z, CAMERA_BOUNDS.minZ, CAMERA_BOUNDS.maxZ);
+    const hit = x !== p.x || y !== p.y || z !== p.z;
+    if (hit) p.set(x, y, z);
+    return hit;
   }
 
   get isTweening(): boolean {

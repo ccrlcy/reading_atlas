@@ -102,7 +102,7 @@ export class LightingRig {
     num(0.5, 0.24, (v) => (bounce.intensity = v));
     fills.forEach((l) => num(9, 2.8, (v) => (l.intensity = v)));
     warmLights.forEach((l, i) => {
-      const dayI = [1.5, 1.4, 1.1][i];
+      const dayI = [1.9, 1.7, 1.25][i];
       const duskI = [6.0, 5.5, 4.2][i];
       num(dayI, duskI, (v) => (l.intensity = v));
     });
@@ -112,9 +112,10 @@ export class LightingRig {
 
     num(0.055, 0.012, (v) => (mats.ceiling.emissiveIntensity = v));
     num(0.3, 0.05, (v) => (mats.cove.emissiveIntensity = v));
-    num(1.0, 2.4, (v) => (mats.lampShade.emissiveIntensity = v));
+    num(0.85, 2.3, (v) => (mats.lampShade.emissiveIntensity = v));
+    num(0.62, 1.6, (v) => (mats.lampShadeInner.emissiveIntensity = v));
     num(0.02, 0.005, (v) => (mats.mullion.emissiveIntensity = v));
-    num(0.2, 0.52, (v) => (b.poolMat.opacity = v));
+    num(0.26, 0.52, (v) => (b.poolMat.opacity = v));
     num(0.105, 0.055, (v) => (b.godrayOpacity.value = v));
     num(0.6, 0.5, (v) => (b.dustOpacity.value = v));
     num(0.3, 0.62, (v) => (b.lampHaloOpacity.value = v));
@@ -152,12 +153,12 @@ export class LightingRig {
     col(0xfff6e6, 0x6d7fb8, (c) => mats.cove.emissive.copy(c));
     col(0xfff2dc, 0x38446e, (c) => mats.ceiling.emissive.copy(c));
     col(0xfff4de, 0x2c3557, (c) => mats.mullion.emissive.copy(c));
-    col(0x2f9a62, 0x3cb878, (c) => mats.lampShade.emissive.copy(c));
+    col(0x0c7a58, 0x27a878, (c) => mats.lampShade.emissive.copy(c));
 
     // HDR practicals
     const hdr = (r: number, g: number, bl: number) => new THREE.Color(r, g, bl);
-    const bulbDay = hdr(2.3, 1.5, 0.72);
-    const bulbDusk = hdr(2.7, 1.6, 0.64);
+    const bulbDay = hdr(2.6, 1.55, 0.62);
+    const bulbDusk = hdr(3.0, 1.66, 0.56);
     this.colorTracks.push({
       cur: bulbDay.clone(),
       day: bulbDay,
@@ -186,7 +187,7 @@ export class LightingRig {
     col(0xfff7e8, 0xffd9a8, (c) => b.dustColor.value.copy(c));
     col(0xffc27a, 0xffa94e, (c) => b.lampHaloColor.value.copy(c));
     col(0xffc985, 0xffb055, (c) => b.sconceHaloColor.value.copy(c));
-    col(0xffb35c, 0xff9c40, (c) => b.poolMat.color.copy(c));
+    col(0xffad55, 0xff983a, (c) => b.poolMat.color.copy(c));
 
     // fog distances
     const fog = new THREE.Fog(0xcfc8b9, 30, 120);

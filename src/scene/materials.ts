@@ -65,6 +65,7 @@ export interface MaterialSet {
   skylight: THREE.MeshBasicMaterial;
   mullion: THREE.MeshStandardMaterial;
   lampShade: THREE.MeshStandardMaterial;
+  lampShadeInner: THREE.MeshStandardMaterial;
   lampBrass: THREE.MeshStandardMaterial;
   bulb: THREE.MeshBasicMaterial;
   page: THREE.MeshStandardMaterial;
@@ -267,17 +268,27 @@ export function createMaterials(aniso: number): MaterialSet {
   });
 
   const lampShade = new THREE.MeshStandardMaterial({
-    color: 0x0f4d30,
-    emissive: 0x2c8f5a,
-    emissiveIntensity: 1.0,
-    roughness: 0.14,
-    metalness: 0.05,
+    color: 0x062e1d,
+    emissive: 0x0c7a58,
+    emissiveIntensity: 0.92,
+    roughness: 0.09,
+    metalness: 0.03,
     transparent: true,
-    opacity: 0.93,
+    opacity: 0.95,
     side: THREE.DoubleSide,
-    envMapIntensity: 1.1
+    envMapIntensity: 1.5
   });
 
+  // Warm amber lining just inside the glass — seen from below, it gives the
+  // emerald shade a 2700K inner glow instead of a flat mint shell.
+  const lampShadeInner = new THREE.MeshStandardMaterial({
+    color: 0x5a3a18,
+    emissive: 0xffb066,
+    emissiveIntensity: 0.7,
+    roughness: 0.55,
+    metalness: 0.0,
+    side: THREE.BackSide
+  });
   const lampBrass = new THREE.MeshStandardMaterial({
     color: 0xc99a4e,
     roughness: 0.2,
@@ -345,6 +356,7 @@ export function createMaterials(aniso: number): MaterialSet {
     skylight,
     mullion,
     lampShade,
+    lampShadeInner,
     lampBrass,
     bulb,
     page,

@@ -17,6 +17,8 @@ export class Overlay {
   private presetBtns: Map<string, HTMLButtonElement> = new Map();
   private themeBtns: Map<string, HTMLButtonElement> = new Map();
   private qualityBtns: Map<string, HTMLButtonElement> = new Map();
+  private presetsWrap: HTMLElement;
+  private presetsNav: HTMLElement;
   private uiHidden = false;
   private drawerOpen = false;
 
@@ -29,6 +31,8 @@ export class Overlay {
     this.scrim = root.querySelector<HTMLElement>('#scrim')!;
     this.showUiBtn = root.querySelector<HTMLButtonElement>('#show-ui')!;
     this.drawerBtn = root.querySelector<HTMLButtonElement>('[data-action="drawer"]')!;
+    this.presetsWrap = root.querySelector<HTMLElement>('.presets-wrap')!;
+    this.presetsNav = root.querySelector<HTMLElement>('.presets')!;
 
     root.querySelectorAll<HTMLButtonElement>('.preset').forEach((btn) => {
       const id = btn.dataset.preset!;
@@ -56,6 +60,11 @@ export class Overlay {
       this.cb.onHide(true);
     });
     this.showUiBtn.addEventListener('click', () => this.cb.onHide(false));
+
+    this.presetsNav.addEventListener('scroll', () => this.updatePresetCue(), { passive: true });
+    window.addEventListener('resize', () => this.updatePresetCue());
+    this.updatePresetCue();
+    requestAnimationFrame(() => this.updatePresetCue());
 
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -91,7 +100,10 @@ export class Overlay {
         </nav>
 
         <footer class="bottom">
-          <nav class="presets" aria-label="Camera presets">${presetsHtml}</nav>
+          <div class="presets-wrap">
+            <nav class="presets" aria-label="Camera presets">${presetsHtml}</nav>
+            <span class="presets-cue" aria-hidden="true"></span>
+          </div>
           <div class="modes">
             <div class="seg" role="group" aria-label="Lighting temperature">
               <button class="seg__btn" type="button" data-theme="day"><span class="seg__dot seg__dot--day"></span>Day · 6500K</button>
@@ -153,7 +165,31 @@ export class Overlay {
   }
 
   setPreset(id: string): void {
-    this.presetBtns.forEach((btn, key) => btn.classList.toggle('is-active', key === id));
+    this.presetBtns.forEach((btn, key) => {
+      const active = key === id;
+      btn.classList.toggle('is-active', active);
+      if (active) this.revealPreset(btn);
+    });
+    this.updatePresetCue();
+  }
+
+  /** Keep the active preset visible inside the mobile horizontal strip. */
+  private revealPreset(btn: HTMLButtonElement): void {
+    const nav = this.presetsNav;
+    if (nav.scrollWidth <= nav.clientWidth + 1) return;
+    const left = btn.offsetLeft - nav.offsetLeft;
+    const target = left - (nav.clientWidth - btn.offsetWidth) / 2;
+    const max = nav.scrollWidth - nav.clientWidth;
+    nav.scrollTo({ left: Math.max(0, Math.min(max, target)), behavior: 'smooth' });
+  }
+
+  /** Toggle the right-edge fade cue only while the preset strip overflows. */
+  private updatePresetCue(): void {
+    const nav = this.presetsNav;
+    const overflow = nav.scrollWidth - nav.clientWidth > 2;
+    const atEnd = nav.scrollLeft + nav.clientWidth >= nav.scrollWidth - 2;
+    this.presetsWrap.classList.toggle('has-overflow', overflow);
+    this.presetsWrap.classList.toggle('is-at-end', !overflow || atEnd);
   }
 
   setTheme(mode: 'day' | 'dusk'): void {

@@ -861,11 +861,12 @@ export function createGlowTexture(size = 128, softness = 1): THREE.CanvasTexture
 export function createLightPoolTexture(size = 256): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(size, size);
   const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  g.addColorStop(0, 'rgba(255,255,255,0.95)');
-  g.addColorStop(0.25, 'rgba(255,255,255,0.55)');
-  g.addColorStop(0.55, 'rgba(255,255,255,0.18)');
-  g.addColorStop(0.82, 'rgba(255,255,255,0.04)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
+  g.addColorStop(0, 'rgba(255,252,246,0.98)');
+  g.addColorStop(0.16, 'rgba(255,246,232,0.8)');
+  g.addColorStop(0.38, 'rgba(255,240,222,0.42)');
+  g.addColorStop(0.66, 'rgba(255,236,214,0.14)');
+  g.addColorStop(0.86, 'rgba(255,236,214,0.03)');
+  g.addColorStop(1, 'rgba(255,236,214,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(c);

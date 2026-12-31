@@ -111,6 +111,11 @@ export function buildFurniture(mats: MaterialSet, aniso: number): FurnitureResul
           chairWoodMats.push(childMatrix(cx, cz, rot, lx, 0.235, -0.19, 0.035, 0.46, 0.035));
           chairWoodMats.push(childMatrix(cx, cz, rot, lx, 0.58, -0.212, 0.035, 0.22, 0.035));
         }
+        // backrest spindles + crest rail (same instanced mesh — zero extra draw calls)
+        for (const lx of [-0.14, -0.07, 0, 0.07, 0.14]) {
+          chairWoodMats.push(childMatrix(cx, cz, rot, lx, 0.73, -0.187, 0.016, 0.37, 0.018));
+        }
+        chairWoodMats.push(childMatrix(cx, cz, rot, 0, 0.952, -0.212, 0.47, 0.03, 0.062));
       }
     }
   }
@@ -158,6 +163,11 @@ export function buildFurniture(mats: MaterialSet, aniso: number): FurnitureResul
   const cylUnit = new THREE.CylinderGeometry(1, 1, 1, 20);
   const brassParts = makeInstanced(cylUnit, mats.lampBrass, stemMats, { castShadow: false });
   group.add(brassParts);
+  const shadeInnerGeo = shadeGeo.clone();
+  shadeInnerGeo.scale(0.9, 0.9, 0.9);
+  const shadeInnerMesh = makeInstanced(shadeInnerGeo, mats.lampShadeInner, shadeMats);
+  shadeInnerMesh.renderOrder = 1;
+  group.add(shadeInnerMesh);
   const shadeMesh = makeInstanced(shadeGeo, mats.lampShade, shadeMats);
   shadeMesh.renderOrder = 2;
   group.add(shadeMesh);
@@ -221,7 +231,7 @@ export function buildFurniture(mats: MaterialSet, aniso: number): FurnitureResul
   const poolTex = createLightPoolTexture(256);
   poolTex.anisotropy = Math.min(4, aniso);
   const poolGeos: THREE.BufferGeometry[] = [];
-  const poolBase = new THREE.PlaneGeometry(0.95, 1.3);
+  const poolBase = new THREE.PlaneGeometry(0.94, 1.42);
   poolBase.rotateX(-Math.PI / 2);
   for (const p of lampPositions) {
     const g = poolBase.clone();
@@ -236,7 +246,7 @@ export function buildFurniture(mats: MaterialSet, aniso: number): FurnitureResul
     map: poolTex,
     color: new THREE.Color(1.0, 0.7, 0.36),
     transparent: true,
-    opacity: 0.2,
+    opacity: 0.26,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     toneMapped: true
