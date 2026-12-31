@@ -155,7 +155,7 @@ export class Overlay {
 
           <section class="credits">
             <h3>Credits &amp; Method</h3>
-            <p>Geometry, marble, wood, fretwork and laylight maps are generated procedurally in the browser — no third-party textures. Built with Three.js (MIT). Typefaces: Newsreader, Hahmlet, Inter, Pretendard, IBM Plex Mono (SIL OFL). Reading Atlas · Phase 1 vertical slice.</p>
+            <p>Geometry, marble, wood, fretwork and laylight maps are generated procedurally in the browser — no third-party textures. The reader figure is a Reading Atlas original 3D character (Tripo image-to-3D, optimized to 35,980 tris with 1024² WebP PBR maps). Built with Three.js (MIT). Typefaces: Newsreader, Hahmlet, Inter, Pretendard, IBM Plex Mono (SIL OFL). Reading Atlas · Phase 1 vertical slice + Phase 2 reader.</p>
           </section>
         </div>
       </aside>

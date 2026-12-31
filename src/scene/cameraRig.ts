@@ -71,6 +71,15 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     pos: [0.45, 1.5, 4.5],
     target: [0.0, 14.4, -2.6],
     fov: 74
+  },
+  {
+    id: 'reader',
+    index: '06',
+    label: 'Reader',
+    labelKo: '열람자 클로즈업',
+    pos: [-0.718, 1.36, 4.759],
+    target: [-0.637, 1.12, 2.667],
+    fov: 36
   }
 ];
 

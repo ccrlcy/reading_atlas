@@ -41,7 +41,8 @@ npm run preview    # http://127.0.0.1:4173
 | `lighting.ts` | Day 6500K ↔ Dusk 2700K 트랙 보간(조명·천창·노출·블룸·안개·먼지), 실시간 포인트 라이트 5개 + 방향광/바운스 |
 | `reflection.ts` | 대리석 바닥용 Fresnel 가중 평면 반사(Reflector 커스텀 셰이더, High 티어 전용) |
 | `postfx.ts` | EffectComposer: RenderPass → UnrealBloomPass(하이라이트 선택적) → OutputPass(ACESFilmic) |
-| `cameraRig.ts` | OrbitControls + 카메라 프리셋 5개(Entrance / Central Aisle / Reading Table / Gallery Tier 3 / Skylight Look-Up) 이징 전환 |
+| `cameraRig.ts` | OrbitControls + 카메라 프리셋 6개(Entrance / Central Aisle / Reading Table / Gallery Tier 3 / Skylight Look-Up / Reader) 이징 전환 |
+| `reader.ts` | Phase 2 남성 열람자 캐릭터 — `public/models/reader_male.glb`(35,980 tris · 1024² WebP PBR 3장 · 1.14 MB) 로드·정규화(1.70 m, 발바닥 y=0), 중앙 통로 히어로 책상 옆 배치, Day/Dusk 재질 보정, 미세 호흡(±0.4 % · 4.5 s)· sway·시선 드리프트 |
 | `PeabodyScene.ts` | 씬 오케스트레이션, 품질 티어 전환(High/Standard), 리사이즈, 통계 |
 
 ### UI (`src/ui/overlay.ts`, `src/style.css`)
@@ -70,6 +71,15 @@ npm run preview    # http://127.0.0.1:4173
 npm run build
 python3 scripts/capture.py            # → /workspace/browser/reading-atlas-peabody-*.png
 ```
+
+### Phase 2 — 남성 열람자 캐릭터 (2026-12-31)
+
+- **에셋**: `public/models/reader_male.glb` — 35,980 tris / 24,283 verts / 1 드로우콜 / 3×1024² WebP PBR(컬러·노멀·메탈러프), 1.14 MB. Draco·외부 CDN 없이 `GLTFLoader`로 네이티브 로드.
+- **배치**: 왼쪽 히어로 열람 책상(x −1.55, z 2.2) 통로 쪽 옆, `x −0.62 · z 2.62 · yaw −0.34` (책상 상판 끝 x −1.07에서 8.7 cm 여유, 발바닥 y = 0.0000, 키 1.700 m).
+- **아이들 모션**: 호흡 `scale.y ±0.4 %` · 4.5 s(발바닥 고정), 미세 sway ±0.24°/±0.18°, 시선 드리프트 ±0.34° — 렌더 루프의 `elapsed` 기반.
+- **프리셋**: 기존 5개 + `06 Reader` (열람자 클로즈업, 3/4 바디).
+- **재질**: `envMapIntensity` Day 0.55 / Dusk 1.35, normalScale 0.9 — 6500K 주간·2700K 황혼 모두에서 과노출·암부 없음.
+- **검증**: `scripts/verify_phase2_reader.py` (Playwright, 라이브) — 콘솔/페이지/네트워크 오류 0, GLB 200·1,137,732 B, 호흡 진폭 실측, 품질/테마 토글, 스크린샷 4종.
 
 ### 알려진 한계 (Phase 1.5 업그레이드 후보)
 

@@ -9,6 +9,7 @@ import { buildFurniture, type FurnitureResult } from './furniture';
 import { LightingRig, type ThemeMode } from './lighting';
 import { createMaterials } from './materials';
 import { PostFX } from './postfx';
+import { ReaderCharacter, type ReaderMetrics } from './reader';
 import { createFloorReflection, type FloorReflection } from './reflection';
 
 export type Quality = 'high' | 'standard';
@@ -24,8 +25,10 @@ export class PeabodyScene {
   readonly cameraRig: CameraRig;
   readonly postfx: PostFX;
   readonly lighting: LightingRig;
+  readonly reader: ReaderCharacter;
   quality: Quality;
   theme: ThemeMode = 'day';
+  private readerLoad: Promise<boolean>;
 
   private canvas: HTMLCanvasElement;
   private books: BooksResult;
@@ -100,6 +103,23 @@ export class PeabodyScene {
     scene.add(this.furniture.group);
     this.castShadowMeshes.push(...this.furniture.castShadowMeshes);
     this.receiveShadowMeshes.push(...this.furniture.receiveShadowMeshes);
+
+    /* ---------------- Phase 2 · male reader character ------------------ */
+    // Loaded asynchronously (1.14 MB static GLB); the hall renders immediately
+    // and the reader appears as soon as the file + WebP maps are decoded.
+    this.reader = new ReaderCharacter(maxAniso);
+    scene.add(this.reader.group);
+    this.readerLoad = this.reader.load().then((ok) => {
+      if (!ok) {
+        console.warn('[reader] character model unavailable:', this.reader.getMetrics().error);
+        return false;
+      }
+      this.castShadowMeshes.push(...this.reader.shadowMeshes);
+      this.receiveShadowMeshes.push(...this.reader.shadowMeshes);
+      this.applyShadowFlags(this.quality === 'high');
+      this.reader.setTheme(this.theme, true);
+      return true;
+    });
 
     this.godrays = createGodrays();
     this.godrays.mesh.layers.set(1);
@@ -197,6 +217,7 @@ export class PeabodyScene {
   setTheme(mode: ThemeMode, instant = false): void {
     this.theme = mode;
     this.lighting.setMode(mode, instant);
+    this.reader.setTheme(mode, instant);
   }
 
   setQuality(q: Quality): void {
@@ -209,6 +230,7 @@ export class PeabodyScene {
     const dpr = Math.min(window.devicePixelRatio || 1, high ? 2 : 1.5);
     this.renderer.setPixelRatio(dpr);
     this.applyShadowFlags(high);
+    this.reader.setQuality(high);
     this.renderer.shadowMap.needsUpdate = true;
     this.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -234,6 +256,7 @@ export class PeabodyScene {
     this.dust.uniforms.uTime.value = this.elapsed;
     this.cameraRig.update(dt);
     this.lighting.update(dt);
+    this.reader.update(dt, this.elapsed);
     this.updatePointScale();
     this.renderer.info.reset();
     this.postfx.render(this.scene, this.camera, this.renderer);
@@ -289,12 +312,25 @@ export class PeabodyScene {
       geometries: info.memory.geometries,
       textures: info.memory.textures,
       books: this.books.bookCount,
+      readerLoaded: this.reader.loaded ? 1 : 0,
+      readerTriangles: this.reader.getMetrics().triangles,
+      readerCastShadow: this.reader.getMetrics().castShadow ? 1 : 0,
+      readerReceiveShadow: this.reader.getMetrics().receiveShadow ? 1 : 0,
       pixelRatio: this.renderer.getPixelRatio(),
       canvasWidth: this.renderer.domElement.width,
       canvasHeight: this.renderer.domElement.height,
       cameraPosition: this.camera.position.toArray().map((v) => Number(v.toFixed(2))).join(','),
       cameraTarget: this.cameraRig.controls.target.toArray().map((v) => Number(v.toFixed(2))).join(',')
     };
+  }
+
+  /** Resolves once the reader GLB has loaded (or failed) — used by capture tooling. */
+  waitReader(): Promise<boolean> {
+    return this.readerLoad;
+  }
+
+  getReaderInfo(): ReaderMetrics & { pose: ReturnType<ReaderCharacter['getPose']> } {
+    return { ...this.reader.getMetrics(), pose: this.reader.getPose() };
   }
 
   dispose(): void {

@@ -22,6 +22,17 @@
   Baltimore. Reference photographs of the interior were consulted for atmosphere only and are not
   embedded in the build.
 
+## 3D character (Phase 2)
+- **Male reader** — `public/models/reader_male.glb`: Reading Atlas original character, modelled from the
+  approved turn-around sheet ([`docs/concepts/character-male-turnaround.jpg`](docs/concepts/character-male-turnaround.jpg))
+  with Tripo3D (image-to-3D), then optimized with glTF-Transform: 239,878 → **35,980 tris** (24,283 vertices),
+  4096² → three **1024² WebP** PBR maps (base colour · normal · metallic-roughness), 15.99 MB → **1.14 MB**.
+  One material / one draw call, no Draco — decoded natively by Three.js `GLTFLoader`.
+- A 76,760-tri / 2048² variant was rendered side-by-side for the close-up review and showed no visible gain over
+  the 1.14 MB file (the stylized face softness is in the source sculpt), so the single lightweight GLB ships for
+  both High and Standard tiers.
+
 ## Reading Atlas
 - Phase 1 vertical slice — standalone repository `ccrlcy/reading_atlas`, built fresh with no code,
   shaders, textures or UI carried over from any other project.
+- Phase 2 (in progress) — male reader character placed in the Peabody atrium; everything else still procedural.

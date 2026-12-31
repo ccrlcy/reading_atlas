@@ -59,6 +59,8 @@ interface DebugApi {
   setQuality: (q: Quality) => void;
   setCamera: (pos: [number, number, number], target: [number, number, number], fov?: number) => void;
   stats: () => Record<string, number | string>;
+  readerInfo: () => Record<string, unknown>;
+  waitReader: () => Promise<boolean>;
   waitFrames: (n: number) => Promise<number>;
   setDrawer: (open: boolean) => void;
   hideUi: (hidden: boolean) => void;
@@ -82,6 +84,8 @@ const api: DebugApi = {
     peabody.cameraRig.controls.update();
   },
   stats: () => peabody.getStats(),
+  readerInfo: () => peabody.getReaderInfo() as unknown as Record<string, unknown>,
+  waitReader: () => peabody.waitReader(),
   waitFrames: (n) => peabody.waitFrames(n),
   setDrawer: (open) => overlay.setDrawerOpen(open),
   hideUi: (hidden) => overlay.setUiHidden(hidden),
