@@ -1,0 +1,181 @@
+import { CAMERA_PRESETS } from '../scene/cameraRig';
+
+export interface OverlayCallbacks {
+  onPreset: (id: string) => void;
+  onTheme: (mode: 'day' | 'dusk') => void;
+  onQuality: (q: 'high' | 'standard') => void;
+  onHide: (hidden: boolean) => void;
+}
+
+export class Overlay {
+  private cb: OverlayCallbacks;
+  private chrome: HTMLElement;
+  private dossier: HTMLElement;
+  private scrim: HTMLElement;
+  private showUiBtn: HTMLButtonElement;
+  private drawerBtn: HTMLButtonElement;
+  private presetBtns: Map<string, HTMLButtonElement> = new Map();
+  private themeBtns: Map<string, HTMLButtonElement> = new Map();
+  private qualityBtns: Map<string, HTMLButtonElement> = new Map();
+  private uiHidden = false;
+  private drawerOpen = false;
+
+  constructor(root: HTMLElement, cb: OverlayCallbacks) {
+    this.cb = cb;
+    root.innerHTML = this.template();
+
+    this.chrome = root.querySelector<HTMLElement>('#chrome')!;
+    this.dossier = root.querySelector<HTMLElement>('#dossier')!;
+    this.scrim = root.querySelector<HTMLElement>('#scrim')!;
+    this.showUiBtn = root.querySelector<HTMLButtonElement>('#show-ui')!;
+    this.drawerBtn = root.querySelector<HTMLButtonElement>('[data-action="drawer"]')!;
+
+    root.querySelectorAll<HTMLButtonElement>('.preset').forEach((btn) => {
+      const id = btn.dataset.preset!;
+      this.presetBtns.set(id, btn);
+      btn.addEventListener('click', () => this.cb.onPreset(id));
+    });
+
+    root.querySelectorAll<HTMLButtonElement>('[data-theme]').forEach((btn) => {
+      const t = btn.dataset.theme as 'day' | 'dusk';
+      this.themeBtns.set(t, btn);
+      btn.addEventListener('click', () => this.cb.onTheme(t));
+    });
+
+    root.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
+      const q = btn.dataset.quality as 'high' | 'standard';
+      this.qualityBtns.set(q, btn);
+      btn.addEventListener('click', () => this.cb.onQuality(q));
+    });
+
+    this.drawerBtn.addEventListener('click', () => this.setDrawerOpen(!this.drawerOpen));
+    root.querySelector<HTMLButtonElement>('.dossier__close')!.addEventListener('click', () => this.setDrawerOpen(false));
+    this.scrim.addEventListener('click', () => this.setDrawerOpen(false));
+    root.querySelector<HTMLButtonElement>('[data-action="hide"]')!.addEventListener('click', () => {
+      this.setDrawerOpen(false);
+      this.cb.onHide(true);
+    });
+    this.showUiBtn.addEventListener('click', () => this.cb.onHide(false));
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (this.drawerOpen) this.setDrawerOpen(false);
+      }
+      if (e.key === 'h' || e.key === 'H') {
+        if (!(e.target instanceof HTMLInputElement)) this.cb.onHide(!this.uiHidden);
+      }
+    });
+  }
+
+  private template(): string {
+    const presetsHtml = CAMERA_PRESETS.map(
+      (p) =>
+        `<button class="preset" type="button" data-preset="${p.id}" title="${p.labelKo}">` +
+        `<span class="preset__idx">${p.index}</span><span>${p.label}</span></button>`
+    ).join('');
+
+    return `
+      <div class="chrome" id="chrome">
+        <header class="plate">
+          <div class="plate__meta"><span class="plate__mark"></span>PL.01 · 1878 · BALTIMORE · 61 FT ATRIUM</div>
+          <h1 class="plate__title">George Peabody Library</h1>
+          <p class="plate__sub">조지 피바디 도서관<span class="plate__sep"> — </span><span class="plate__sub-en">Stack Hall · Six tiers of cast iron &amp; vellum</span></p>
+        </header>
+
+        <nav class="top-nav" aria-label="View options">
+          <button class="nav-btn" type="button" data-action="drawer" aria-expanded="false" aria-controls="dossier">
+            <span class="long">Architectural Dossier</span><span class="short">Dossier</span>
+          </button>
+          <span class="v-rule" aria-hidden="true"></span>
+          <button class="nav-btn" type="button" data-action="hide">Hide UI</button>
+        </nav>
+
+        <footer class="bottom">
+          <nav class="presets" aria-label="Camera presets">${presetsHtml}</nav>
+          <div class="modes">
+            <div class="seg" role="group" aria-label="Lighting temperature">
+              <button class="seg__btn" type="button" data-theme="day"><span class="seg__dot seg__dot--day"></span>Day · 6500K</button>
+              <button class="seg__btn" type="button" data-theme="dusk"><span class="seg__dot seg__dot--dusk"></span>Dusk · 2700K</button>
+            </div>
+            <div class="seg seg--quiet" role="group" aria-label="Render quality tier">
+              <button class="seg__btn" type="button" data-quality="high">High</button>
+              <button class="seg__btn" type="button" data-quality="standard">Standard</button>
+            </div>
+          </div>
+        </footer>
+      </div>
+
+      <div class="scrim" id="scrim"></div>
+
+      <aside class="dossier" id="dossier" aria-hidden="true" aria-label="Architectural dossier">
+        <div class="dossier__head">
+          <span class="dossier__kicker">Architectural Dossier</span>
+          <button class="dossier__close" type="button" aria-label="Close dossier">×</button>
+        </div>
+        <div class="dossier__body">
+          <div class="dossier__plate">PL.01 — BALTIMORE, MARYLAND</div>
+          <h2 class="dossier__title">George Peabody Library</h2>
+          <p class="dossier__ko">조지 피바디 도서관 · 1878</p>
+
+          <dl class="facts">
+            <div><dt>Completed</dt><dd>1878</dd></div>
+            <div><dt>Architect</dt><dd>Edmund G. Lind</dd></div>
+            <div><dt>Atrium height</dt><dd>61 ft · 18.6 m</dd></div>
+            <div><dt>Laylight span</dt><dd>25 × 75 ft · 7.6 × 22.9 m</dd></div>
+            <div><dt>Stack structure</dt><dd>5 balcony tiers · 6 levels</dd></div>
+            <div><dt>Collection</dt><dd>c. 300,000 volumes</dd></div>
+            <div><dt>Location</dt><dd>17 E Mount Vernon Place</dd></div>
+          </dl>
+
+          <p class="dossier__text">Commissioned by the financier George Peabody and designed by Edmund G. Lind for the Peabody Institute, the Stack Hall is a cathedral of books: five tiers of cream-painted cast iron, gilded neo-Grec balustrades and a luminous laylight pouring cool daylight onto black-and-white marble.</p>
+          <p class="dossier__text dossier__text--ko">조지 피바디가 세우고 에드먼드 린드가 설계한 서가 홀은 5개 층의 주철 회랑과 6단 서가, 천창에서 쏟아지는 6500K의 자연광과 2700K의 에메랄드 뱅커 램프가 대비되는 공간입니다.</p>
+
+          <section class="legend">
+            <h3>Materials &amp; Light</h3>
+            <ul>
+              <li><span class="swatch swatch--iron"></span>Painted cast iron &amp; gold leaf</li>
+              <li><span class="swatch swatch--brass"></span>Brushed brass · fretwork balustrades</li>
+              <li><span class="swatch swatch--marble"></span>Black &amp; white marble inlay</li>
+              <li><span class="swatch swatch--emerald"></span>Emerald glass banker's lamps · 2700K</li>
+              <li><span class="swatch swatch--sky"></span>Laylight daylight · 6500K</li>
+            </ul>
+          </section>
+
+          <section class="credits">
+            <h3>Credits &amp; Method</h3>
+            <p>Geometry, marble, wood, fretwork and laylight maps are generated procedurally in the browser — no third-party textures. Built with Three.js (MIT). Typefaces: Newsreader, Hahmlet, Inter, Pretendard, IBM Plex Mono (SIL OFL). Reading Atlas · Phase 1 vertical slice.</p>
+          </section>
+        </div>
+      </aside>
+
+      <button class="show-ui" id="show-ui" type="button" hidden>Show UI</button>
+    `;
+  }
+
+  setPreset(id: string): void {
+    this.presetBtns.forEach((btn, key) => btn.classList.toggle('is-active', key === id));
+  }
+
+  setTheme(mode: 'day' | 'dusk'): void {
+    this.themeBtns.forEach((btn, key) => btn.classList.toggle('is-active', key === mode));
+  }
+
+  setQuality(q: 'high' | 'standard'): void {
+    this.qualityBtns.forEach((btn, key) => btn.classList.toggle('is-active', key === q));
+  }
+
+  setDrawerOpen(open: boolean): void {
+    this.drawerOpen = open;
+    this.dossier.classList.toggle('is-open', open);
+    this.dossier.setAttribute('aria-hidden', String(!open));
+    this.scrim.classList.toggle('is-open', open);
+    this.drawerBtn.setAttribute('aria-expanded', String(open));
+  }
+
+  setUiHidden(hidden: boolean): void {
+    this.uiHidden = hidden;
+    this.chrome.classList.toggle('is-hidden', hidden);
+    this.showUiBtn.hidden = !hidden;
+    if (hidden) this.setDrawerOpen(false);
+  }
+}
