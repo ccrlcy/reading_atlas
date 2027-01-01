@@ -32,6 +32,13 @@ import {
   createSelectionRing
 } from './PersonalLibraryFurniture';
 import { ReaderCharacter } from './reader';
+import {
+  createExhibitionObject,
+  disposeExhibitionObject,
+  type BuiltExhibitionObject
+} from './ExhibitionObjects';
+import type { WallSide } from '../exhibition/slots';
+import type { ExhibitionDisplayItem } from '../exhibition/types';
 
 interface WallSegment {
   id: string;
@@ -53,6 +60,8 @@ export interface PersonalLibrarySceneOptions {
     camPitch?: number;
     camDistance?: number;
   } | null;
+  /** Called when a visitor/owner clicks or taps an exhibited book, frame or lectern. */
+  onExhibitOpen?: (exhibitionId: string) => void;
 }
 
 /* ------------------------------------------------------------------ */
@@ -287,10 +296,31 @@ export class PersonalLibraryScene {
 
   private readonly roomGroup = new THREE.Group();
   private readonly furnitureGroup = new THREE.Group();
+  private readonly exhibitionGroup = new THREE.Group();
   private readonly gridHelperGroup = new THREE.Group();
   private wallSegments: WallSegment[] = [];
   private selectionRing: THREE.Mesh | null = null;
   private placementMeshes = new Map<string, THREE.Group>();
+
+  /* PR #15 — Personal Exhibition objects (bookshelf book · framed writing · lectern) */
+  private exhibitionItems: ExhibitionDisplayItem[] = [];
+  private exhibitionEntries: Array<{
+    id: string;
+    exhibitionType: string;
+    slotKey: string;
+    wall: WallSide | null;
+    group: THREE.Group;
+    materials: THREE.Material[];
+    textures: THREE.Texture[];
+  }> = [];
+  private exhibitionLayoutSig = '';
+  private exhibitionRebuildTimer: number | null = null;
+  private disposed = false;
+  private readonly onExhibitOpen: ((exhibitionId: string) => void) | null;
+  private exhibitTapPointerId: number | null = null;
+  private exhibitTapStartX = 0;
+  private exhibitTapStartY = 0;
+  private exhibitTapStartTime = 0;
 
   private hemiLight!: THREE.HemisphereLight;
   private keyLight!: THREE.DirectionalLight;
@@ -326,6 +356,7 @@ export class PersonalLibraryScene {
     this.space = space;
     this.bounds = getRoomBounds(space.type);
     this.editor = editor;
+    this.onExhibitOpen = options.onExhibitOpen ?? null;
 
     this.scene = new THREE.Scene();
     const theme = SPACE_THEMES[space.themeId] ?? SPACE_THEMES['classic-library'];
@@ -352,6 +383,7 @@ export class PersonalLibraryScene {
     this.scene.add(this.roomGroup);
     this.scene.add(this.gridHelperGroup);
     this.scene.add(this.furnitureGroup);
+    this.scene.add(this.exhibitionGroup);
 
     this.buildRoomShell();
     this.buildGridOverlay();
@@ -389,10 +421,177 @@ export class PersonalLibraryScene {
     }
 
     canvas.addEventListener('pointerdown', this.onPointerDown);
+    canvas.addEventListener('pointerdown', this.onExhibitPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointerup', this.onExhibitPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onExhibitPointerUp);
   }
+
+  /* ------------------------------------------------------------------ */
+  /* Personal Exhibition objects (PR #15)                                */
+  /* ------------------------------------------------------------------ */
+
+  /** Replaces the exhibited items (already live-joined against CREATOR STUDIO). */
+  setExhibitions(items: ExhibitionDisplayItem[]): void {
+    this.exhibitionItems = Array.isArray(items) ? items : [];
+    this.rebuildExhibitions();
+  }
+
+  private clearExhibitionObjects(): void {
+    for (const entry of this.exhibitionEntries) {
+      this.exhibitionGroup.remove(entry.group);
+      const built: BuiltExhibitionObject = {
+        group: entry.group,
+        wall: entry.wall,
+        materials: entry.materials,
+        textures: entry.textures
+      };
+      disposeExhibitionObject(built);
+    }
+    this.exhibitionEntries = [];
+  }
+
+  private exhibitionLayoutSignature(): string {
+    const placements = this.editor?.getSnapshot().placements ?? [];
+    return placements
+      .filter((p) => p.furnitureType !== 'rug')
+      .map(
+        (p) =>
+          `${p.id}:${p.furnitureType}:${p.positionX.toFixed(2)}:${p.positionZ.toFixed(2)}:${p.rotationY.toFixed(2)}:${p.scaleX.toFixed(2)}:${p.scaleZ.toFixed(2)}`
+      )
+      .sort()
+      .join('|');
+  }
+
+  private rebuildExhibitions(): void {
+    if (this.exhibitionRebuildTimer !== null) {
+      window.clearTimeout(this.exhibitionRebuildTimer);
+      this.exhibitionRebuildTimer = null;
+    }
+    this.clearExhibitionObjects();
+    const placements = this.editor?.getSnapshot().placements ?? [];
+    this.exhibitionLayoutSig = this.exhibitionLayoutSignature();
+    const ctx = { spaceType: this.space.type, themeId: this.space.themeId, placements };
+    for (const item of this.exhibitionItems) {
+      const built = createExhibitionObject(item, ctx);
+      if (!built) continue;
+      this.exhibitionGroup.add(built.group);
+      this.exhibitionEntries.push({
+        id: item.exhibition.id,
+        exhibitionType: item.exhibition.exhibitionType,
+        slotKey: item.exhibition.slotKey,
+        wall: built.wall,
+        group: built.group,
+        materials: built.materials,
+        textures: built.textures
+      });
+    }
+    this.applyExhibitionWallFade();
+  }
+
+  private scheduleExhibitionRebuild(): void {
+    if (this.exhibitionRebuildTimer !== null) return;
+    this.exhibitionRebuildTimer = window.setTimeout(() => {
+      this.exhibitionRebuildTimer = null;
+      if (!this.disposed) this.rebuildExhibitions();
+    }, 60);
+  }
+
+  /** Frames mounted on a wall fade together with that wall's occlusion opacity. */
+  private applyExhibitionWallFade(): void {
+    for (const entry of this.exhibitionEntries) {
+      if (!entry.wall) continue;
+      const seg = this.wallSegments.find((s) => s.id === `wall-${entry.wall}`);
+      const opacity = seg ? seg.currentOpacity : 1;
+      for (const m of entry.materials) {
+        m.transparent = opacity < 0.99;
+        m.depthWrite = opacity >= 0.99;
+        m.opacity = opacity;
+      }
+      entry.group.visible = opacity > 0.02;
+    }
+  }
+
+  /** Debug/E2E snapshot: projected screen centers + wall-fade state of each exhibit. */
+  getExhibitionState(): {
+    count: number;
+    items: Array<{
+      id: string;
+      exhibitionType: string;
+      slotKey: string;
+      wall: WallSide | null;
+      visible: boolean;
+      wallOpacity: number;
+      center: [number, number, number];
+      screen: [number, number] | null;
+    }>;
+  } {
+    const rect = this.canvas.getBoundingClientRect();
+    const items = this.exhibitionEntries.map((entry) => {
+      entry.group.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(entry.group);
+      const center = box.getCenter(new THREE.Vector3());
+      const projected = center.clone().project(this.camera);
+      const screen: [number, number] | null =
+        projected.z > -1 && projected.z < 1
+          ? [
+              Math.round(rect.left + ((projected.x + 1) / 2) * rect.width),
+              Math.round(rect.top + ((1 - projected.y) / 2) * rect.height)
+            ]
+          : null;
+      const seg = entry.wall ? this.wallSegments.find((s) => s.id === `wall-${entry.wall}`) : null;
+      const opacity = seg ? seg.currentOpacity : 1;
+      return {
+        id: entry.id,
+        exhibitionType: entry.exhibitionType,
+        slotKey: entry.slotKey,
+        wall: entry.wall,
+        visible: entry.group.visible && opacity > 0.25,
+        wallOpacity: Number(opacity.toFixed(3)),
+        center: [Number(center.x.toFixed(3)), Number(center.y.toFixed(3)), Number(center.z.toFixed(3))] as [number, number, number],
+        screen
+      };
+    });
+    return { count: items.length, items };
+  }
+
+  private onExhibitPointerDown = (e: PointerEvent): void => {
+    if (this.editMode) {
+      this.exhibitTapPointerId = null;
+      return;
+    }
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    this.exhibitTapPointerId = e.pointerId;
+    this.exhibitTapStartX = e.clientX;
+    this.exhibitTapStartY = e.clientY;
+    this.exhibitTapStartTime = performance.now();
+  };
+
+  /** A short click/tap (not a camera drag) on an exhibited piece opens the reader. */
+  private onExhibitPointerUp = (e: PointerEvent): void => {
+    if (this.exhibitTapPointerId === null || e.pointerId !== this.exhibitTapPointerId) return;
+    this.exhibitTapPointerId = null;
+    if (this.editMode || !this.onExhibitOpen || this.exhibitionEntries.length === 0) return;
+    const moved = Math.hypot(e.clientX - this.exhibitTapStartX, e.clientY - this.exhibitTapStartY);
+    if (moved > 8 || performance.now() - this.exhibitTapStartTime > 800) return;
+    this.updateNdc(e);
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.exhibitionGroup.children, true);
+    for (const hit of hits) {
+      const id = hit.object.userData?.exhibitionId;
+      if (typeof id !== 'string') continue;
+      const entry = this.exhibitionEntries.find((en) => en.id === id);
+      if (!entry) continue;
+      if (entry.wall) {
+        const seg = this.wallSegments.find((s) => s.id === `wall-${entry.wall}`);
+        if (seg && seg.currentOpacity < 0.25) continue;
+      }
+      this.onExhibitOpen(id);
+      return;
+    }
+  };
 
   private visual(): RoomThemeVisual {
     return ROOM_VISUALS[this.space.themeId] ?? ROOM_VISUALS['classic-library'];
@@ -962,6 +1161,7 @@ export class PersonalLibraryScene {
         const snap = this.editor.getSnapshot();
         this.syncPlacements(snap.placements, snap.selectedId, snap.selectedValid);
       }
+      this.rebuildExhibitions();
     }
   }
 
@@ -991,6 +1191,11 @@ export class PersonalLibraryScene {
         ringMat.color.set(selectedValid ? '#1e4d3b' : '#b44332');
         this.furnitureGroup.add(this.selectionRing);
       }
+    }
+
+    /* Exhibits follow the furniture layout (bookshelf anchors + wall free spans). */
+    if (this.exhibitionLayoutSignature() !== this.exhibitionLayoutSig) {
+      this.scheduleExhibitionRebuild();
     }
   }
 
@@ -1073,6 +1278,9 @@ export class PersonalLibraryScene {
         if (!baseTransparent) mat.opacity = seg.currentOpacity;
       }
     }
+
+    /* Framed writings mounted on a faded wall fade with it. */
+    this.applyExhibitionWallFade();
   }
 
   getWallOcclusionState(): { occludedWalls: string[]; opacities: Record<string, number> } {
@@ -1156,13 +1364,22 @@ export class PersonalLibraryScene {
   }
 
   dispose(): void {
+    this.disposed = true;
+    if (this.exhibitionRebuildTimer !== null) {
+      window.clearTimeout(this.exhibitionRebuildTimer);
+      this.exhibitionRebuildTimer = null;
+    }
+    this.clearExhibitionObjects();
     this.unsubEditor?.();
     this.character.dispose();
     this.reader.dispose();
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    this.canvas.removeEventListener('pointerdown', this.onExhibitPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointerup', this.onExhibitPointerUp);
     window.removeEventListener('pointercancel', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onExhibitPointerUp);
     this.controls.dispose();
     disposeObject3D(this.roomGroup);
     this.roomGroup.clear();

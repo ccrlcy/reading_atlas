@@ -7,6 +7,10 @@ import { DrawerManager } from './ui/drawerManager';
 import { BookReader, type TimerSnapshot } from './ui/bookReader';
 import { JournalDrawer } from './ui/journalDrawer';
 import { CreatorStudioDrawer } from './ui/creatorStudio';
+import { ExhibitionReaderDrawer } from './ui/exhibitionReader';
+import { ExhibitionManagerDrawer } from './ui/exhibitionManager';
+import * as exhibitionStore from './exhibition/exhibitionStore';
+import type { ExhibitionDisplayItem } from './exhibition/types';
 import { ShelfPicker, type ShelfOpenOptions } from './ui/shelfPicker';
 import { AtlasDrawer } from './ui/atlasDrawer';
 import { VirtualJoystick } from './ui/joystick';
@@ -36,9 +40,11 @@ import {
   checkCloudHealth,
   fetchSharedSpace,
   pullCreationsFromCloud,
+  pullExhibitionsFromCloud,
   pullJournalFromCloud,
   pullSpacesFromCloud,
   pushCreationToCloud,
+  pushExhibitionToCloud,
   subscribeCloudStatus,
   syncJournalToCloud,
   syncSpacesToCloud,
@@ -74,6 +80,8 @@ let explore!: ExploreController;
 let bookReader!: BookReader;
 let journalDrawer!: JournalDrawer;
 let studioDrawer!: CreatorStudioDrawer;
+let exhibitionReader!: ExhibitionReaderDrawer;
+let exhibitionManager!: ExhibitionManagerDrawer;
 let shelfPicker!: ShelfPicker;
 let atlasDrawer!: AtlasDrawer;
 let presenceBar!: PresenceBar;
@@ -141,6 +149,40 @@ studioDrawer = new CreatorStudioDrawer(uiRoot, drawers, {
   onMutate: () => scheduleCloudSync(600)
 });
 
+exhibitionReader = new ExhibitionReaderDrawer(uiRoot, drawers);
+
+function openExhibitionManager(space: LibrarySpace): void {
+  exhibitionManager.openForSpace(space);
+  drawers.open('exhibitions');
+}
+
+/** Live-joined exhibition display items for the room currently on screen. */
+function exhibitionItemsForActiveScene(): ExhibitionDisplayItem[] {
+  if (activeSharedRoom) return activeSharedRoom.exhibitions;
+  const spaceId = activePersonalEditor?.getSpace().id ?? null;
+  if (!spaceId) return [];
+  return exhibitionStore.resolveSpaceExhibitions(spaceId, { visitorOnly: exhibitionManager.isVisitorView() });
+}
+
+function refreshActiveExhibitions(): void {
+  if (!activePersonalScene) return;
+  activePersonalScene.setExhibitions(exhibitionItemsForActiveScene());
+}
+
+function openLocalExhibit(exhibitionId: string): void {
+  const item = exhibitionStore.resolveExhibitionItem(exhibitionId);
+  if (!item) return;
+  exhibitionReader.setItem(item, { spaceName: activePersonalEditor?.getSpace().name ?? '' });
+  drawers.open('exhibition-reader');
+}
+
+function openSharedExhibit(room: SharedRoom, exhibitionId: string): void {
+  const item = room.exhibitions.find((it) => it.exhibition.id === exhibitionId);
+  if (!item) return;
+  exhibitionReader.setItem(item, { spaceName: room.title });
+  drawers.open('exhibition-reader');
+}
+
 shelfPicker = new ShelfPicker(uiRoot, drawers, {
   onOpenBook: (index) => bookReader.openAt(index)
 });
@@ -161,6 +203,15 @@ let personalReturnSlotIndex: number | null = null;
 let personalReturnSpaceId: string | null = null;
 let buildingScene: SharedBuildingScene | null = null;
 let buildingHud: BuildingHud | null = null;
+
+exhibitionManager = new ExhibitionManagerDrawer(uiRoot, drawers, spaceManager, {
+  onVisitorViewChange: () => refreshActiveExhibitions(),
+  onPreview: (item, spaceName) => {
+    exhibitionReader.setItem(item, { spaceName });
+    drawers.open('exhibition-reader');
+  },
+  onOpenStudio: () => drawers.open('studio')
+});
 
 function teardownPersonalSpace(): void {
   activePersonalHud?.dispose();
@@ -316,7 +367,8 @@ function enterPersonalSpace(space: LibrarySpace, editMode: boolean, fromBuilding
   let pendingState: CharacterState | null = null;
   const sceneOptions: PersonalLibrarySceneOptions = {
     exitDoor: isBuildingRoom ? getRoomExitDoorTarget(space) : null,
-    spawn: getRoomEntryView(space.type, getRoomBounds(space.type))
+    spawn: getRoomEntryView(space.type, getRoomBounds(space.type)),
+    onExhibitOpen: (exhibitionId) => openLocalExhibit(exhibitionId)
   };
   const sceneHost = new PersonalLibraryScene(
     canvas,
@@ -340,6 +392,9 @@ function enterPersonalSpace(space: LibrarySpace, editMode: boolean, fromBuilding
     sceneOptions
   );
   sceneHost.setEditMode(editMode);
+  sceneHost.setExhibitions(
+    exhibitionStore.resolveSpaceExhibitions(space.id, { visitorOnly: exhibitionManager.isVisitorView() })
+  );
 
   hud = new LibraryEditorUI(uiRoot, spaceManager, editor, editMode, isTouch, {
     onExitToPeabody: () => {
@@ -352,7 +407,8 @@ function enterPersonalSpace(space: LibrarySpace, editMode: boolean, fromBuilding
     onInteractPrompt: () => sceneHost.character.interact(),
     onJoystickChange: (x, y) => sceneHost.character.setJoystick(x, y),
     onOpenStudy: () => drawers.open('study'),
-    onOpenReader: () => bookReader.openAt(pickPassage())
+    onOpenReader: () => bookReader.openAt(pickPassage()),
+    onManageExhibitions: (activeSpace) => openExhibitionManager(activeSpace)
   });
   if (pendingState) hud.setCharacterState(pendingState);
   hud.setPrompt(editMode ? null : pendingPrompt);
@@ -443,10 +499,13 @@ function enterSharedVisitRoom(room: SharedRoom): void {
     },
     {
       exitDoor: null,
-      spawn: getRoomEntryView(visitSpace.type, getRoomBounds(visitSpace.type))
+      spawn: getRoomEntryView(visitSpace.type, getRoomBounds(visitSpace.type)),
+      onExhibitOpen: (exhibitionId) => openSharedExhibit(room, exhibitionId)
     }
   );
   sceneHost.setEditMode(false);
+  /* Only the `visibility = 'public'` exhibits attached to the share link are shown. */
+  sceneHost.setExhibitions(room.exhibitions);
 
   const theme = SPACE_THEMES[room.space.themeId];
   banner = new SharedRoomBanner(uiRoot, {
@@ -557,6 +616,7 @@ async function runCloudSync(): Promise<void> {
     await syncSpacesToCloud(collectSpaceBundles());
     await syncJournalToCloud(journal.loadJournal());
     await syncCreationsToCloud();
+    await syncExhibitionsToCloud();
   } finally {
     cloudSyncRunning = false;
     if (cloudSyncQueued) {
@@ -573,6 +633,16 @@ function scheduleCloudSync(delay = 1200): void {
     cloudSyncTimer = null;
     void runCloudSync();
   }, delay);
+}
+
+/** Pushes every exhibition placement with unpushed local changes (POST → PUT fallback). */
+async function syncExhibitionsToCloud(): Promise<void> {
+  const list = exhibitionStore.loadExhibitions();
+  for (const ex of list) {
+    if (ex.cloudSyncedAt) continue;
+    const res = await pushExhibitionToCloud(ex, false);
+    if (res.ok) exhibitionStore.markExhibitionSynced(ex.id);
+  }
 }
 
 /** Pushes every creation with unpushed local changes (POST first time, PUT afterwards). */
@@ -628,17 +698,28 @@ async function initCloudSync(): Promise<void> {
   if (pulledCreations.ok && pulledCreations.creations.length > 0) {
     creationStore.mergeCloudCreations(pulledCreations.creations);
   }
+  const pulledExhibitions = await pullExhibitionsFromCloud();
+  if (pulledExhibitions.ok && pulledExhibitions.exhibitions.length > 0) {
+    exhibitionStore.mergeCloudExhibitions(pulledExhibitions.exhibitions);
+  }
   await runCloudSync();
 }
 
 const libraryDrawer = new LibraryManagerDrawer(uiRoot, drawers, spaceManager, {
-  onEnterSpace: (space, editMode) => enterPersonalSpace(space, editMode)
+  onEnterSpace: (space, editMode) => enterPersonalSpace(space, editMode),
+  onManageExhibitions: (space) => openExhibitionManager(space)
 });
 
 spaceManager.subscribe(() => scheduleCloudSync());
 journal.subscribeJournal(() => scheduleCloudSync());
 creationStore.subscribeCreations(() => {
+  /* Live join: creation edits/deletes flow straight into any open 3D exhibition. */
+  refreshActiveExhibitions();
   if (creationStore.hasUnsyncedCreations()) scheduleCloudSync(600);
+});
+exhibitionStore.subscribeExhibitions(() => {
+  refreshActiveExhibitions();
+  if (exhibitionStore.hasUnsyncedExhibitions()) scheduleCloudSync(600);
 });
 subscribeCloudStatus((health) => applyCloudReady(health));
 
@@ -651,6 +732,8 @@ drawers.register({
 drawers.register(bookReader);
 drawers.register(journalDrawer);
 drawers.register(studioDrawer);
+drawers.register(exhibitionReader);
+drawers.register(exhibitionManager);
 drawers.register(shelfPicker);
 drawers.register(atlasDrawer);
 drawers.register(libraryDrawer);
@@ -953,6 +1036,15 @@ interface DebugApi {
     exit: () => void;
     clone: () => void;
   };
+  exhibitions: {
+    state: () => ReturnType<ExhibitionManagerDrawer['getDebugState']>;
+    reader: () => ReturnType<ExhibitionReaderDrawer['getDebugState']>;
+    scene: () => ReturnType<PersonalLibraryScene['getExhibitionState']> | null;
+    openManager: (spaceId: string) => boolean;
+    openForActiveSpace: () => boolean;
+    preview: (exhibitionId: string) => boolean;
+    closeReader: () => void;
+  };
   isTouch: boolean;
 }
 
@@ -1107,6 +1199,39 @@ const api: DebugApi = {
     exit: () => exitSharedVisitToPeabody(),
     clone: () => {
       if (activeSharedRoom) cloneSharedRoomToLibrary(activeSharedRoom);
+    }
+  },
+  exhibitions: {
+    state: () => exhibitionManager.getDebugState(),
+    reader: () => exhibitionReader.getDebugState(),
+    scene: () => activePersonalScene?.getExhibitionState() ?? null,
+    openManager: (spaceId) => {
+      const space = spaceManager.getSpace(spaceId);
+      if (!space) return false;
+      openExhibitionManager(space);
+      return true;
+    },
+    openForActiveSpace: () => {
+      const space = activePersonalEditor?.getSpace();
+      if (!space) return false;
+      openExhibitionManager(space);
+      return true;
+    },
+    preview: (exhibitionId) => {
+      const item = exhibitionStore.resolveExhibitionItem(exhibitionId);
+      if (!item) return false;
+      if (activeSharedRoom) {
+        const shared = activeSharedRoom.exhibitions.find((it) => it.exhibition.id === exhibitionId);
+        if (shared) exhibitionReader.setItem(shared, { spaceName: activeSharedRoom.title });
+        else exhibitionReader.setItem(item, {});
+      } else {
+        exhibitionReader.setItem(item, { spaceName: activePersonalEditor?.getSpace().name ?? '' });
+      }
+      drawers.open('exhibition-reader');
+      return true;
+    },
+    closeReader: () => {
+      if (drawers.active === 'exhibition-reader') drawers.close();
     }
   },
   personalLibrary: {

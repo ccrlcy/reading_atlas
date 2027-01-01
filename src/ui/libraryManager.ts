@@ -17,9 +17,12 @@ import {
   type CloudHealth
 } from '../sync/cloudSync';
 import type { DrawerManager, ManagedDrawer } from './drawerManager';
+import { deleteExhibitionsForSpace } from '../exhibition/exhibitionStore';
 
 export interface LibraryManagerCallbacks {
   onEnterSpace: (space: LibrarySpace, editMode: boolean) => void;
+  /** PR #15 — open the Personal Exhibition manager for a space card. */
+  onManageExhibitions?: (space: LibrarySpace) => void;
 }
 
 function escapeHtml(text: string): string {
@@ -470,6 +473,7 @@ export class LibraryManagerDrawer implements ManagedDrawer {
           <div class="lib-card__actions">
             <button class="lib-btn lib-btn--primary" type="button" data-enter-space="${escapeHtml(space.id)}">입장</button>
             <button class="lib-btn" type="button" data-edit-space="${escapeHtml(space.id)}">편집</button>
+            <button class="lib-btn lib-btn--exhibit" type="button" data-exhibitions-space="${escapeHtml(space.id)}">전시 관리</button>
             <button class="lib-btn lib-btn--share" type="button" data-share-space="${escapeHtml(space.id)}">공유</button>
             <button class="lib-btn lib-btn--danger" type="button" data-delete-space="${escapeHtml(space.id)}">삭제</button>
           </div>
@@ -530,6 +534,14 @@ export class LibraryManagerDrawer implements ManagedDrawer {
       });
     });
 
+    this.listWrap.querySelectorAll<HTMLButtonElement>('[data-exhibitions-space]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const space = this.manager.getSpace(btn.dataset.exhibitionsSpace!);
+        if (!space) return;
+        this.cb.onManageExhibitions?.(space);
+      });
+    });
+
     this.listWrap.querySelectorAll<HTMLButtonElement>('[data-share-space]').forEach((btn) => {
       btn.addEventListener('click', () => void this.handleShare(btn));
     });
@@ -538,6 +550,7 @@ export class LibraryManagerDrawer implements ManagedDrawer {
       btn.addEventListener('click', () => {
         const id = btn.dataset.deleteSpace!;
         if (this.manager.deleteSpace(id)) {
+          deleteExhibitionsForSpace(id);
           void deleteSpaceFromCloud(id);
         }
         this.renderLists();

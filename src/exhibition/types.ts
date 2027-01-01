@@ -1,0 +1,192 @@
+/**
+ * Reading Atlas — Personal Exhibition types (PR #15).
+ *
+ * An **exhibition** is only a placement of a CREATOR STUDIO `creation` inside a
+ * personal library space (bookshelf · framed wall writing · reading lectern).
+ * The writing itself is never copied into the exhibition — the store and the 3D
+ * scene always join live against `creationStore`, so:
+ *   - the same creation can be exhibited in many spaces / slots,
+ *   - deleting an exhibition never deletes the source creation,
+ *   - editing the creation immediately updates every linked exhibition.
+ *
+ * Plain data only (no DOM / network) so the store, cloud sync, 3D scene and
+ * editorial UI share one shape.
+ */
+import type { Creation } from '../creator/types';
+
+export const EXHIBITIONS_KEY = 'reading_atlas_exhibitions_v1';
+
+export const EXHIBITION_TYPES = ['bookshelf', 'frame', 'lectern'] as const;
+export type ExhibitionType = (typeof EXHIBITION_TYPES)[number];
+export type ExhibitionVisibility = 'public' | 'private';
+
+export interface ExhibitionPosition {
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+}
+
+export interface Exhibition {
+  id: string;
+  spaceId: string;
+  creationId: string;
+  exhibitionType: ExhibitionType;
+  slotKey: string;
+  position: ExhibitionPosition;
+  sortOrder: number;
+  visibility: ExhibitionVisibility;
+  createdAt: string;
+  updatedAt: string;
+  /** Local-only sync marker: time this exhibition was confirmed stored in D1. */
+  cloudSyncedAt: string | null;
+}
+
+/**
+ * Live-resolved display pair handed to the 3D scene and the editorial reader.
+ * `creation` is looked up from `creationStore` (local spaces) or from the joined
+ * D1 response attached to a shared-room link (visitor spaces).
+ */
+export interface ExhibitionDisplayItem {
+  exhibition: Exhibition;
+  creation: Creation | null;
+  authorLabel: string;
+  source: 'local' | 'cloud';
+}
+
+export const EXHIBITION_AUTHOR_LABEL = 'Reading Atlas 독자';
+
+export interface ExhibitionTypeMeta {
+  id: ExhibitionType;
+  labelKo: string;
+  labelEn: string;
+  hint: string;
+}
+
+export const EXHIBITION_TYPE_META: ExhibitionTypeMeta[] = [
+  {
+    id: 'bookshelf',
+    labelKo: '책장',
+    labelEn: 'Bookshelf',
+    hint: '책장 선반에 천 양장본으로 세워집니다'
+  },
+  {
+    id: 'frame',
+    labelKo: '벽면 액자',
+    labelEn: 'Framed Writing',
+    hint: '월넛·황동 액자에 담아 벽면에 겁니다'
+  },
+  {
+    id: 'lectern',
+    labelKo: '독서대',
+    labelEn: 'Lectern',
+    hint: '월넛·황동 독서대 위에 펼친 원고로 놓입니다'
+  }
+];
+
+const TYPE_SET = new Set<string>(EXHIBITION_TYPES);
+const VISIBILITY_SET = new Set<string>(['public', 'private']);
+const ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const SLOT_RE = /^[a-zA-Z0-9_-]{1,48}$/;
+
+export function isExhibitionType(value: unknown): value is ExhibitionType {
+  return typeof value === 'string' && TYPE_SET.has(value);
+}
+
+export function isExhibitionVisibility(value: unknown): value is ExhibitionVisibility {
+  return typeof value === 'string' && VISIBILITY_SET.has(value);
+}
+
+export function exhibitionTypeMeta(type: ExhibitionType): ExhibitionTypeMeta {
+  return EXHIBITION_TYPE_META.find((m) => m.id === type) ?? EXHIBITION_TYPE_META[0];
+}
+
+export function visibilityLabelKo(visibility: ExhibitionVisibility): string {
+  return visibility === 'public' ? '공개' : '비공개';
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function finite(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, value));
+}
+
+function isoString(value: unknown, fallback: string): string {
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    if (!Number.isNaN(parsed)) return new Date(parsed).toISOString();
+  }
+  return fallback;
+}
+
+export function normalizeExhibitionPosition(raw: unknown): ExhibitionPosition {
+  const r = asRecord(raw) ?? {};
+  return {
+    x: Number(finite(r.x, 0, -20, 20).toFixed(3)),
+    y: Number(finite(r.y, 0, -2, 12).toFixed(3)),
+    z: Number(finite(r.z, 0, -20, 20).toFixed(3)),
+    rotY: Number(finite(r.rotY, 0, -100, 100).toFixed(4))
+  };
+}
+
+/** Normalises one stored / pulled exhibition; returns null when unrecoverable. */
+export function normalizeExhibition(raw: unknown): Exhibition | null {
+  const r = asRecord(raw);
+  if (!r) return null;
+  const id = typeof r.id === 'string' && ID_RE.test(r.id) ? r.id : '';
+  const spaceId = typeof r.spaceId === 'string' && ID_RE.test(r.spaceId) ? r.spaceId : '';
+  const creationId = typeof r.creationId === 'string' && ID_RE.test(r.creationId) ? r.creationId : '';
+  if (!id || !spaceId || !creationId) return null;
+  if (!isExhibitionType(r.exhibitionType)) return null;
+  const slotKey = typeof r.slotKey === 'string' && SLOT_RE.test(r.slotKey) ? r.slotKey : '';
+  if (!slotKey) return null;
+  const now = new Date().toISOString();
+  const createdAt = isoString(r.createdAt, now);
+  const updatedAt = isoString(r.updatedAt, createdAt);
+  const sortOrder =
+    typeof r.sortOrder === 'number' && Number.isFinite(r.sortOrder) ? Math.max(0, Math.min(1000, Math.floor(r.sortOrder))) : 0;
+  return {
+    id,
+    spaceId,
+    creationId,
+    exhibitionType: r.exhibitionType,
+    slotKey,
+    position: normalizeExhibitionPosition(r.position),
+    sortOrder,
+    visibility: isExhibitionVisibility(r.visibility) ? r.visibility : 'public',
+    createdAt,
+    updatedAt,
+    cloudSyncedAt: typeof r.cloudSyncedAt === 'string' ? isoString(r.cloudSyncedAt, updatedAt) : null
+  };
+}
+
+export function normalizeExhibitions(raw: unknown): Exhibition[] {
+  const root = asRecord(raw);
+  const list = root && Array.isArray(root.exhibitions) ? root.exhibitions : Array.isArray(raw) ? raw : [];
+  const out: Exhibition[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    const ex = normalizeExhibition(item);
+    if (!ex || seen.has(ex.id)) continue;
+    seen.add(ex.id);
+    out.push(ex);
+  }
+  return out;
+}
+
+/** Random exhibition id matching the worker's id rule (`[a-zA-Z0-9_-]{1,64}`). */
+export function randomExhibitionId(): string {
+  let hex = '';
+  try {
+    const bytes = new Uint8Array(8);
+    crypto.getRandomValues(bytes);
+    for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, '0');
+  } catch {
+    for (let i = 0; i < 16; i++) hex += Math.floor(Math.random() * 16).toString(16);
+  }
+  return `ex_${hex}`;
+}

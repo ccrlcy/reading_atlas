@@ -16,6 +16,12 @@
  *   PUT    /api/creations/:id         → owner-verified update (version bump on title/body change)
  *   DELETE /api/creations/:id         → owner-verified delete (cascades versions & sources)
  *   GET    /api/creations/:id/versions → owner-verified version history (newest first)
+ *   GET    /api/spaces/:id/exhibitions → owner: all joined exhibits · visitor: public only (shared space)
+ *   POST   /api/spaces/:id/exhibitions → owner-verified add exhibit (space owner + creation owner)
+ *   GET    /api/exhibitions/:id       → owner: any · visitor: public + shared parent space only
+ *   PUT    /api/exhibitions/:id       → owner-verified update (type · slot · position · order · visibility)
+ *   DELETE /api/exhibitions/:id       → owner-verified delete (never deletes the source creation)
+ *   GET    /api/share/:slug           → public read-only room + sanitized public exhibitions[]
  *
  * Owner identity is an anonymous device token (`X-Owner-Token`, ≥ 16 chars) that the
  * client generates once (crypto.randomUUID). Only its SHA-256 hex digest is stored;
@@ -74,6 +80,15 @@ const MAX_PLACEMENTS = 64;
 const SPACE_ID_RE = /^[a-zA-Z0-9_-]{1,48}$/;
 const SHARE_SLUG_RE = /^[A-Za-z0-9]{8}$/;
 const CREATION_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const EXHIBITION_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const SLOT_KEY_RE = /^[a-zA-Z0-9_-]{1,48}$/;
+
+const EXHIBITION_TYPES = new Set(['bookshelf', 'frame', 'lectern']);
+const EXHIBITION_VISIBILITIES = new Set(['public', 'private']);
+const MAX_EXHIBITION_BYTES = 16 * 1024;
+const MAX_EXHIBITIONS_PER_SPACE = 48;
+/** Honest anonymous byline shown beside an exhibited writing (owner identity is never exposed). */
+export const EXHIBITION_AUTHOR_LABEL = 'Reading Atlas 독자';
 
 const CREATION_KINDS = new Set(['quote', 'margin_note', 'impression', 'review', 'essay', 'recommendation']);
 const CREATION_STATUSES = new Set(['draft', 'saved']);
@@ -512,6 +527,9 @@ async function getSharedSpace(db: D1Database, slug: string): Promise<Response> {
   const payload = sanitizeSpacePayload(safeParseJson(row.payload_json), row.id, now);
   if (!payload) return fail(404, 'not_found');
 
+  /* Only `visibility = 'public'` exhibits are ever attached to a shared room link. */
+  const exhibitions = await listJoinedExhibitions(db, row.id, true);
+
   return jsonResponse({
     ok: true,
     room: {
@@ -524,7 +542,8 @@ async function getSharedSpace(db: D1Database, slug: string): Promise<Response> {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       payload
-    }
+    },
+    exhibitions
   });
 }
 
@@ -948,6 +967,402 @@ async function listCreationVersions(db: D1Database, owner: OwnerContext, id: str
 }
 
 /* ------------------------------------------------------------------ */
+/* Personal Exhibition — exhibits joined live with creations (PR #15)  */
+/*                                                                     */
+/* Content and placement are separate: `exhibitions` stores only a     */
+/* `creation_id` (+ `space_id`, slot, position, visibility), and every */
+/* read re-joins `creations` + `creation_sources` so edits to the      */
+/* source writing show through instantly and deleting an exhibition    */
+/* never touches the creation row.                                     */
+/* ------------------------------------------------------------------ */
+
+interface ExhibitionRow {
+  id: string;
+  owner_hash?: string;
+  creation_id: string;
+  space_id: string;
+  exhibition_type: string;
+  slot_key: string;
+  position_json: string;
+  sort_order: number;
+  visibility: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ExhibitionSpaceRow {
+  id: string;
+  owner_hash: string;
+  share_slug: string | null;
+  visibility: string;
+}
+
+interface ExhibitionPosition {
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+}
+
+function sanitizeExhibitionPosition(raw: unknown): ExhibitionPosition {
+  const r = asRecord(raw) ?? {};
+  return {
+    x: Number(finiteNumber(r.x, 0, -20, 20).toFixed(3)),
+    y: Number(finiteNumber(r.y, 0, -2, 12).toFixed(3)),
+    z: Number(finiteNumber(r.z, 0, -20, 20).toFixed(3)),
+    rotY: Number(finiteNumber(r.rotY, 0, -100, 100).toFixed(4))
+  };
+}
+
+function joinedCreationJson(row: CreationRow, sources: CreationSourceRow[]): Record<string, unknown> {
+  /* owner_hash is never serialised — the byline is a neutral anonymous label. */
+  return {
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    body: row.body,
+    status: row.status,
+    currentVersion: row.current_version,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    authorLabel: EXHIBITION_AUTHOR_LABEL,
+    sources: sources.map(creationSourceJson)
+  };
+}
+
+function exhibitionJson(
+  row: ExhibitionRow,
+  creation: CreationRow | null,
+  sources: CreationSourceRow[]
+): Record<string, unknown> {
+  const pos = sanitizeExhibitionPosition(safeParseJson(row.position_json));
+  return {
+    id: row.id,
+    spaceId: row.space_id,
+    creationId: row.creation_id,
+    exhibitionType: row.exhibition_type,
+    slotKey: row.slot_key,
+    position: pos,
+    sortOrder: row.sort_order,
+    visibility: row.visibility,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    creation: creation ? joinedCreationJson(creation, sources) : null
+  };
+}
+
+async function loadJoinedCreation(
+  db: D1Database,
+  creationId: string
+): Promise<{ creation: CreationRow | null; sources: CreationSourceRow[] }> {
+  const creation = await db
+    .prepare(
+      'SELECT id, owner_hash, kind, title, body, status, current_version, created_at, updated_at FROM creations WHERE id = ?'
+    )
+    .bind(creationId)
+    .first<CreationRow>();
+  if (!creation) return { creation: null, sources: [] };
+  const sources = await loadCreationSources(db, creationId);
+  return { creation, sources };
+}
+
+async function listJoinedExhibitions(
+  db: D1Database,
+  spaceId: string,
+  publicOnly: boolean
+): Promise<Array<Record<string, unknown>>> {
+  const sql = publicOnly
+    ? "SELECT id, creation_id, space_id, exhibition_type, slot_key, position_json, sort_order, visibility, created_at, updated_at FROM exhibitions WHERE space_id = ? AND visibility = 'public' ORDER BY sort_order ASC, created_at ASC"
+    : 'SELECT id, creation_id, space_id, exhibition_type, slot_key, position_json, sort_order, visibility, created_at, updated_at FROM exhibitions WHERE space_id = ? ORDER BY sort_order ASC, created_at ASC';
+  const { results } = await db.prepare(sql).bind(spaceId).all<ExhibitionRow>();
+  const out: Array<Record<string, unknown>> = [];
+  for (const row of results) {
+    const { creation, sources } = await loadJoinedCreation(db, row.creation_id);
+    /* A visitor never sees an exhibit whose source writing is gone. */
+    if (!creation && publicOnly) continue;
+    out.push(exhibitionJson(row, creation, sources));
+  }
+  return out;
+}
+
+/**
+ * Reads the optional `X-Owner-Token` on read routes that also serve visitors.
+ * No header → visitor. Header present but malformed → 401.
+ */
+async function resolveOptionalOwner(
+  request: Request
+): Promise<{ ownerHash: string | null; response?: Response }> {
+  const raw = request.headers.get('X-Owner-Token');
+  if (raw === null || raw.trim() === '') return { ownerHash: null };
+  const token = raw.trim();
+  if (!isValidOwnerToken(token)) return { ownerHash: null, response: fail(401, 'invalid_owner_token') };
+  return { ownerHash: await sha256Hex(token) };
+}
+
+async function loadExhibitionSpace(db: D1Database, spaceId: string): Promise<ExhibitionSpaceRow | null> {
+  return db
+    .prepare('SELECT id, owner_hash, share_slug, visibility FROM spaces WHERE id = ?')
+    .bind(spaceId)
+    .first<ExhibitionSpaceRow>();
+}
+
+async function listSpaceExhibitionsRoute(
+  request: Request,
+  db: D1Database,
+  spaceId: string
+): Promise<Response> {
+  if (!SPACE_ID_RE.test(spaceId)) return fail(400, 'invalid_id');
+  const auth = await resolveOptionalOwner(request);
+  if (auth.response) return auth.response;
+
+  const space = await loadExhibitionSpace(db, spaceId);
+  if (!space) return fail(404, 'not_found');
+
+  const isOwner = auth.ownerHash !== null && space.owner_hash === auth.ownerHash;
+  if (!isOwner) {
+    /* Visitors only read a space that has a live shared link, and only public exhibits. */
+    if (!space.share_slug || !SHARE_SLUG_RE.test(space.share_slug)) return fail(403, 'forbidden');
+    const exhibitions = await listJoinedExhibitions(db, spaceId, true);
+    return jsonResponse({ ok: true, spaceId, exhibitions, visitorView: true });
+  }
+
+  const exhibitions = await listJoinedExhibitions(db, spaceId, false);
+  return jsonResponse({ ok: true, spaceId, exhibitions, visitorView: false });
+}
+
+async function getExhibitionRoute(request: Request, db: D1Database, id: string): Promise<Response> {
+  if (!EXHIBITION_ID_RE.test(id)) return fail(400, 'invalid_id');
+  const auth = await resolveOptionalOwner(request);
+  if (auth.response) return auth.response;
+
+  const row = await db
+    .prepare(
+      'SELECT id, owner_hash, creation_id, space_id, exhibition_type, slot_key, position_json, sort_order, visibility, created_at, updated_at FROM exhibitions WHERE id = ?'
+    )
+    .bind(id)
+    .first<ExhibitionRow>();
+  if (!row) return fail(404, 'not_found');
+
+  const isOwner = auth.ownerHash !== null && row.owner_hash === auth.ownerHash;
+  if (!isOwner) {
+    /* Private exhibits are indistinguishable from missing ones for non-owners (no existence leak). */
+    if (row.visibility !== 'public') return fail(404, 'not_found');
+    const space = await loadExhibitionSpace(db, row.space_id);
+    if (!space || !space.share_slug || !SHARE_SLUG_RE.test(space.share_slug)) return fail(404, 'not_found');
+  }
+
+  const { creation, sources } = await loadJoinedCreation(db, row.creation_id);
+  if (!isOwner && !creation) return fail(404, 'not_found');
+  return jsonResponse({ ok: true, exhibition: exhibitionJson(row, creation, sources), visitorView: !isOwner });
+}
+
+async function createExhibitionRoute(
+  request: Request,
+  db: D1Database,
+  owner: OwnerContext,
+  spaceId: string
+): Promise<Response> {
+  if (!SPACE_ID_RE.test(spaceId)) return fail(400, 'invalid_id');
+  const space = await loadExhibitionSpace(db, spaceId);
+  if (!space) return fail(404, 'not_found');
+  if (space.owner_hash !== owner.ownerHash) return fail(403, 'forbidden');
+
+  const body = await readJsonBody(request, MAX_EXHIBITION_BYTES);
+  if (!body.ok) return body.response;
+  const root = asRecord(body.value);
+  if (!root) return fail(400, 'invalid_exhibition');
+
+  const creationId = typeof root.creationId === 'string' ? root.creationId : '';
+  if (!CREATION_ID_RE.test(creationId)) return fail(400, 'invalid_creation_id');
+  const creationOwner = await db
+    .prepare('SELECT owner_hash FROM creations WHERE id = ?')
+    .bind(creationId)
+    .first<{ owner_hash: string }>();
+  if (!creationOwner) return fail(404, 'creation_not_found');
+  if (creationOwner.owner_hash !== owner.ownerHash) return fail(403, 'forbidden');
+
+  if (typeof root.exhibitionType !== 'string' || !EXHIBITION_TYPES.has(root.exhibitionType)) {
+    return fail(400, 'invalid_exhibition_type');
+  }
+  const exhibitionType = root.exhibitionType;
+  if (typeof root.slotKey !== 'string' || !SLOT_KEY_RE.test(root.slotKey)) return fail(400, 'invalid_slot_key');
+  const slotKey = root.slotKey;
+
+  let visibility = 'public';
+  if (root.visibility !== undefined && root.visibility !== null) {
+    if (typeof root.visibility !== 'string' || !EXHIBITION_VISIBILITIES.has(root.visibility)) {
+      return fail(400, 'invalid_visibility');
+    }
+    visibility = root.visibility;
+  }
+
+  const position = sanitizeExhibitionPosition(root.position);
+  const sortOrder = Math.floor(finiteNumber(root.sortOrder, 0, 0, 1000));
+
+  let id: string;
+  if (root.id !== undefined && root.id !== null && root.id !== '') {
+    if (typeof root.id !== 'string' || !EXHIBITION_ID_RE.test(root.id)) return fail(400, 'invalid_id');
+    id = root.id;
+  } else {
+    id = randomHexId('ex_', 10);
+  }
+
+  const existing = await db
+    .prepare('SELECT owner_hash FROM exhibitions WHERE id = ?')
+    .bind(id)
+    .first<{ owner_hash: string }>();
+  if (existing) {
+    if (existing.owner_hash !== owner.ownerHash) return fail(403, 'forbidden');
+    return fail(409, 'exhibition_exists');
+  }
+
+  const slotTaken = await db
+    .prepare('SELECT id FROM exhibitions WHERE space_id = ? AND slot_key = ?')
+    .bind(spaceId, slotKey)
+    .first<{ id: string }>();
+  if (slotTaken) return fail(409, 'slot_occupied', { slotKey });
+
+  const countRow = await db
+    .prepare('SELECT COUNT(*) AS n FROM exhibitions WHERE space_id = ?')
+    .bind(spaceId)
+    .first<{ n: number }>();
+  if (Number(countRow?.n ?? 0) >= MAX_EXHIBITIONS_PER_SPACE) {
+    return fail(409, 'too_many_exhibitions', { max: MAX_EXHIBITIONS_PER_SPACE });
+  }
+
+  const now = new Date().toISOString();
+  const createdAt = isoOr(root.createdAt, now);
+  const positionJson = JSON.stringify(position);
+  await db
+    .prepare(
+      'INSERT INTO exhibitions (id, owner_hash, creation_id, space_id, exhibition_type, slot_key, position_json, sort_order, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )
+    .bind(
+      id,
+      owner.ownerHash,
+      creationId,
+      spaceId,
+      exhibitionType,
+      slotKey,
+      positionJson,
+      sortOrder,
+      visibility,
+      createdAt,
+      now
+    )
+    .run();
+
+  const { creation, sources } = await loadJoinedCreation(db, creationId);
+  const row: ExhibitionRow = {
+    id,
+    creation_id: creationId,
+    space_id: spaceId,
+    exhibition_type: exhibitionType,
+    slot_key: slotKey,
+    position_json: positionJson,
+    sort_order: sortOrder,
+    visibility,
+    created_at: createdAt,
+    updated_at: now
+  };
+  return jsonResponse({ ok: true, exhibition: exhibitionJson(row, creation, sources) }, 201);
+}
+
+async function updateExhibitionRoute(
+  request: Request,
+  db: D1Database,
+  owner: OwnerContext,
+  id: string
+): Promise<Response> {
+  if (!EXHIBITION_ID_RE.test(id)) return fail(400, 'invalid_id');
+  const existing = await db
+    .prepare(
+      'SELECT id, owner_hash, creation_id, space_id, exhibition_type, slot_key, position_json, sort_order, visibility, created_at, updated_at FROM exhibitions WHERE id = ?'
+    )
+    .bind(id)
+    .first<ExhibitionRow>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== owner.ownerHash) return fail(403, 'forbidden');
+
+  const body = await readJsonBody(request, MAX_EXHIBITION_BYTES);
+  if (!body.ok) return body.response;
+  const root = asRecord(body.value);
+  if (!root) return fail(400, 'invalid_exhibition');
+
+  let exhibitionType = existing.exhibition_type;
+  if (root.exhibitionType !== undefined && root.exhibitionType !== null) {
+    if (typeof root.exhibitionType !== 'string' || !EXHIBITION_TYPES.has(root.exhibitionType)) {
+      return fail(400, 'invalid_exhibition_type');
+    }
+    exhibitionType = root.exhibitionType;
+  }
+
+  let slotKey = existing.slot_key;
+  if (root.slotKey !== undefined && root.slotKey !== null) {
+    if (typeof root.slotKey !== 'string' || !SLOT_KEY_RE.test(root.slotKey)) return fail(400, 'invalid_slot_key');
+    slotKey = root.slotKey;
+  }
+  if (slotKey !== existing.slot_key) {
+    const taken = await db
+      .prepare('SELECT id FROM exhibitions WHERE space_id = ? AND slot_key = ?')
+      .bind(existing.space_id, slotKey)
+      .first<{ id: string }>();
+    if (taken && taken.id !== id) return fail(409, 'slot_occupied', { slotKey });
+  }
+
+  let visibility = existing.visibility;
+  if (root.visibility !== undefined && root.visibility !== null) {
+    if (typeof root.visibility !== 'string' || !EXHIBITION_VISIBILITIES.has(root.visibility)) {
+      return fail(400, 'invalid_visibility');
+    }
+    visibility = root.visibility;
+  }
+
+  const position =
+    root.position !== undefined && root.position !== null
+      ? sanitizeExhibitionPosition(root.position)
+      : sanitizeExhibitionPosition(safeParseJson(existing.position_json));
+  const sortOrder =
+    root.sortOrder !== undefined && root.sortOrder !== null
+      ? Math.floor(finiteNumber(root.sortOrder, existing.sort_order, 0, 1000))
+      : existing.sort_order;
+
+  const now = new Date().toISOString();
+  const positionJson = JSON.stringify(position);
+  await db
+    .prepare(
+      'UPDATE exhibitions SET exhibition_type = ?, slot_key = ?, position_json = ?, sort_order = ?, visibility = ?, updated_at = ? WHERE id = ?'
+    )
+    .bind(exhibitionType, slotKey, positionJson, sortOrder, visibility, now, id)
+    .run();
+
+  const { creation, sources } = await loadJoinedCreation(db, existing.creation_id);
+  const row: ExhibitionRow = {
+    ...existing,
+    exhibition_type: exhibitionType,
+    slot_key: slotKey,
+    position_json: positionJson,
+    sort_order: sortOrder,
+    visibility,
+    updated_at: now
+  };
+  return jsonResponse({ ok: true, exhibition: exhibitionJson(row, creation, sources) });
+}
+
+async function deleteExhibitionRoute(db: D1Database, owner: OwnerContext, id: string): Promise<Response> {
+  if (!EXHIBITION_ID_RE.test(id)) return fail(400, 'invalid_id');
+  const existing = await db
+    .prepare('SELECT owner_hash FROM exhibitions WHERE id = ?')
+    .bind(id)
+    .first<{ owner_hash: string }>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== owner.ownerHash) return fail(403, 'forbidden');
+  /* Only the placement row is removed; the source `creations` row stays intact. */
+  await db.prepare('DELETE FROM exhibitions WHERE id = ?').bind(id).run();
+  return jsonResponse({ ok: true, deleted: id, creationPreserved: true });
+}
+
+/* ------------------------------------------------------------------ */
 /* Router                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -968,6 +1383,14 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
   if (segments.length === 3 && segments[0] === 'api' && segments[1] === 'share') {
     if (method !== 'GET') return fail(405, 'method_not_allowed');
     return getSharedSpace(db, segments[2]);
+  }
+
+  /* Exhibition reads: optional token — owner sees every exhibit, visitors see only public ones. */
+  if (segments.length === 4 && segments[0] === 'api' && segments[1] === 'spaces' && segments[3] === 'exhibitions' && method === 'GET') {
+    return listSpaceExhibitionsRoute(request, db, decodeURIComponent(segments[2]));
+  }
+  if (segments.length === 3 && segments[0] === 'api' && segments[1] === 'exhibitions' && method === 'GET') {
+    return getExhibitionRoute(request, db, decodeURIComponent(segments[2]));
   }
 
   /* Everything below this line is owner-scoped. */
@@ -1017,6 +1440,20 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
     if (!CREATION_ID_RE.test(id)) return fail(400, 'invalid_id');
     if (method !== 'GET') return fail(405, 'method_not_allowed');
     return listCreationVersions(db, owner, id);
+  }
+
+  /* /api/spaces/:id/exhibitions (GET handled above · POST owner-scoped) */
+  if (segments.length === 4 && segments[0] === 'api' && segments[1] === 'spaces' && segments[3] === 'exhibitions') {
+    if (method !== 'POST') return fail(405, 'method_not_allowed');
+    return createExhibitionRoute(request, db, owner, decodeURIComponent(segments[2]));
+  }
+
+  /* /api/exhibitions/:id (GET handled above · PUT/DELETE owner-scoped) */
+  if (segments.length === 3 && segments[0] === 'api' && segments[1] === 'exhibitions') {
+    const id = decodeURIComponent(segments[2]);
+    if (method === 'PUT') return updateExhibitionRoute(request, db, owner, id);
+    if (method === 'DELETE') return deleteExhibitionRoute(db, owner, id);
+    return fail(405, 'method_not_allowed');
   }
 
   /* /api/creations/:id */

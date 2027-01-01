@@ -24,6 +24,8 @@ export interface LibraryEditorCallbacks {
   onJoystickChange?: (x: number, y: number) => void;
   onOpenStudy?: () => void;
   onOpenReader?: () => void;
+  /** PR #15 — open the Personal Exhibition manager for this space. */
+  onManageExhibitions?: (space: LibrarySpace) => void;
 }
 
 const VISIBILITY_CYCLE: SpaceVisibility[] = ['PRIVATE', 'VISITORS', 'PUBLIC'];
@@ -99,6 +101,9 @@ export class LibraryEditorUI {
 
     this.root.querySelector('[data-pl-open-study]')?.addEventListener('click', () => this.cb.onOpenStudy?.());
     this.root.querySelector('[data-pl-open-reader]')?.addEventListener('click', () => this.cb.onOpenReader?.());
+    this.root
+      .querySelector('[data-pl-exhibitions]')
+      ?.addEventListener('click', () => this.cb.onManageExhibitions?.(this.space));
 
     const bodyArea = this.root.querySelector<HTMLElement>('[data-pl-body]')!;
     this.leftPanel = new FurniturePanel((type) => {
@@ -194,6 +199,7 @@ export class LibraryEditorUI {
           <span class="lib-badge" data-pl-char-state>IDLE</span>
           <button class="nav-btn" type="button" data-pl-theme>Classic Library</button>
           <button class="nav-btn" type="button" data-pl-vis>PRIVATE</button>
+          <button class="nav-btn" type="button" data-pl-exhibitions title="전시 관리 — 책장·벽면·독서대에 내 글 전시">전시 관리</button>
           <button class="nav-btn nav-btn--walk" type="button" data-pl-edit-toggle>편집</button>
           <button class="nav-btn" type="button" data-pl-exit>${this.cb.backLabel ?? '피바디 도서관'}</button>
         </div>

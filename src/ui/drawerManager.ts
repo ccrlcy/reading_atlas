@@ -19,10 +19,24 @@ export class DrawerManager {
   private readonly listeners = new Set<DrawerListener>();
   private readonly scrim: HTMLElement;
   private activeId: string | null = null;
+  /** Timestamp of the last open() — ignores the synthetic click that follows a touch tap. */
+  private openedAt = 0;
 
   constructor(scrim: HTMLElement) {
     this.scrim = scrim;
-    this.scrim.addEventListener('click', () => this.close());
+    this.scrim.addEventListener('click', (e) => {
+      /*
+       * On touch devices a tap on the 3D canvas opens a sheet on `pointerup`; the
+       * browser then dispatches a compatibility `click` at the same point, which now
+       * lands on the freshly opened scrim. Ignore that click-through so the sheet stays.
+       */
+      if (performance.now() - this.openedAt < 350) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      this.close();
+    });
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.activeId) {
         const target = e.target as HTMLElement | null;
@@ -51,6 +65,7 @@ export class DrawerManager {
     if (this.activeId === id) return;
     if (this.activeId) this.drawers.get(this.activeId)?.close();
     this.activeId = id;
+    this.openedAt = performance.now();
     next.open();
     this.scrim.classList.add('is-open');
     this.emit();

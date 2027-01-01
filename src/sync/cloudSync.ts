@@ -29,6 +29,12 @@ import {
 } from '../library/LibrarySpace';
 import { sanitizeSpaceLayout } from '../library/FurniturePlacement';
 import { normalizeCreations, normalizeSources, normalizeVersions, type Creation } from '../creator/types';
+import {
+  EXHIBITION_AUTHOR_LABEL,
+  normalizeExhibition,
+  type Exhibition,
+  type ExhibitionDisplayItem
+} from '../exhibition/types';
 
 export const OWNER_TOKEN_KEY = 'reading_atlas_owner_v1';
 
@@ -63,6 +69,8 @@ export interface SharedRoom {
   space: LibrarySpace;
   /** Sanitised furniture layout ready for PersonalLibraryScene. */
   layout: SpaceLayout;
+  /** `visibility = 'public'` exhibitions joined live with their creations (zero owner fields). */
+  exhibitions: ExhibitionDisplayItem[];
 }
 
 const SHARE_SLUG_RE = /^[A-Za-z0-9]{8}$/;
@@ -432,7 +440,61 @@ export async function shareSpace(
 /* Public shared room (read-only visit)                                */
 /* ------------------------------------------------------------------ */
 
-function normalizeSharedRoom(slug: string, raw: unknown): SharedRoom | null {
+function normalizeSharedExhibitions(raw: unknown): ExhibitionDisplayItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ExhibitionDisplayItem[] = [];
+  for (const itemRaw of raw) {
+    const r = asRecord(itemRaw);
+    if (!r) continue;
+    const ex = normalizeExhibition({
+      id: r.id,
+      spaceId: r.spaceId,
+      creationId: r.creationId,
+      exhibitionType: r.exhibitionType,
+      slotKey: r.slotKey,
+      position: r.position,
+      sortOrder: r.sortOrder,
+      visibility: r.visibility,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt
+    });
+    if (!ex) continue;
+    /* Defense in depth: a shared link never surfaces a private exhibition. */
+    if (ex.visibility !== 'public') continue;
+    const c = asRecord(r.creation);
+    let creation: Creation | null = null;
+    let authorLabel = EXHIBITION_AUTHOR_LABEL;
+    if (c && typeof c.id === 'string') {
+      const now = new Date().toISOString();
+      const createdAt = typeof c.createdAt === 'string' ? c.createdAt : now;
+      const updatedAt = typeof c.updatedAt === 'string' ? c.updatedAt : createdAt;
+      const normalized = normalizeCreations({
+        creations: [
+          {
+            id: c.id,
+            kind: c.kind,
+            title: c.title,
+            body: c.body,
+            status: c.status,
+            currentVersion: c.currentVersion,
+            createdAt,
+            updatedAt,
+            sources: normalizeSources(c.sources, createdAt),
+            versions: [],
+            cloudVersion: c.currentVersion,
+            cloudSyncedAt: now
+          }
+        ]
+      });
+      creation = normalized[0] ?? null;
+      if (typeof c.authorLabel === 'string' && c.authorLabel.trim()) authorLabel = c.authorLabel.trim();
+    }
+    out.push({ exhibition: ex, creation, authorLabel, source: 'cloud' });
+  }
+  return out;
+}
+
+function normalizeSharedRoom(slug: string, raw: unknown, rawExhibitions?: unknown): SharedRoom | null {
   const r = asRecord(raw);
   if (!r) return null;
   const payload = asRecord(r.payload);
@@ -442,6 +504,8 @@ function normalizeSharedRoom(slug: string, raw: unknown): SharedRoom | null {
   space.id = visitId;
   const bounds = getRoomBounds(space.type);
   const layout = sanitizeSpaceLayout(payload?.layout, visitId, bounds);
+  const exhibitions = normalizeSharedExhibitions(rawExhibitions);
+  for (const item of exhibitions) item.exhibition.spaceId = visitId;
   return {
     slug,
     id: visitId,
@@ -450,7 +514,8 @@ function normalizeSharedRoom(slug: string, raw: unknown): SharedRoom | null {
     spaceType: space.type,
     updatedAt: space.updatedAt,
     space,
-    layout
+    layout,
+    exhibitions
   };
 }
 
@@ -487,7 +552,7 @@ export async function fetchSharedSpace(slug: string): Promise<FetchSharedRoomRes
       const reason = typeof data?.reason === 'string' ? data.reason : `http_${res.status}`;
       return { ok: false, reason };
     }
-    const room = normalizeSharedRoom(clean, data?.room);
+    const room = normalizeSharedRoom(clean, data?.room, data?.exhibitions);
     if (!room) return { ok: false, reason: 'invalid_response' };
     return { ok: true, room };
   } catch {
@@ -659,4 +724,110 @@ export async function pullCreationsFromCloud(): Promise<CloudCreationsPullResult
     if (normalized.length > 0) out.push(normalized[0]);
   }
   return { ok: true, creations: out };
+}
+
+/* ------------------------------------------------------------------ */
+/* Personal Exhibition placements (PR #15)                             */
+/* ------------------------------------------------------------------ */
+
+export interface CloudExhibitionPushResult {
+  ok: boolean;
+  reason?: string;
+  exhibition?: Exhibition;
+}
+
+/**
+ * Pushes one exhibition placement to D1. `existsInCloud` selects POST
+ * (`/api/spaces/:spaceId/exhibitions`, first sync) vs PUT (`/api/exhibitions/:id`).
+ * A POST answered with 409 `exhibition_exists` falls back to PUT. A creation may be
+ * exhibited many times; D1 stores only the placement (never the writing body).
+ * Never throws; returns `{ ok: false, reason }` silently when D1 is not active.
+ */
+export async function pushExhibitionToCloud(
+  exhibition: Exhibition,
+  existsInCloud: boolean
+): Promise<CloudExhibitionPushResult> {
+  if (!(await isCloudActive())) return { ok: false, reason: 'db_unconfigured' };
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(exhibition.id)) return { ok: false, reason: 'invalid_id' };
+  if (!/^[a-zA-Z0-9_-]{1,48}$/.test(exhibition.spaceId)) return { ok: false, reason: 'invalid_id' };
+
+  const payload = {
+    creationId: exhibition.creationId,
+    exhibitionType: exhibition.exhibitionType,
+    slotKey: exhibition.slotKey,
+    position: exhibition.position,
+    sortOrder: exhibition.sortOrder,
+    visibility: exhibition.visibility
+  };
+
+  let res: ApiResult;
+  if (!existsInCloud) {
+    res = await cloudRequest(`/spaces/${encodeURIComponent(exhibition.spaceId)}/exhibitions`, {
+      method: 'POST',
+      body: JSON.stringify({
+        id: exhibition.id,
+        ...payload,
+        createdAt: exhibition.createdAt,
+        updatedAt: exhibition.updatedAt
+      })
+    });
+    if (!res.ok && (res.status === 409 || res.reason === 'exhibition_exists')) {
+      res = await cloudRequest(`/exhibitions/${encodeURIComponent(exhibition.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload)
+      });
+    }
+  } else {
+    res = await cloudRequest(`/exhibitions/${encodeURIComponent(exhibition.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    });
+  }
+  if (!res.ok) return { ok: false, reason: res.reason };
+  const raw = asRecord(res.data?.exhibition);
+  const parsed = raw ? normalizeExhibition(raw) : null;
+  return parsed ? { ok: true, exhibition: parsed } : { ok: true };
+}
+
+/** Deletes one of the owner's exhibition placements from D1 (the creation row stays). */
+export async function deleteExhibitionFromCloud(id: string): Promise<{ ok: boolean; reason?: string }> {
+  if (!(await isCloudActive())) return { ok: false, reason: 'db_unconfigured' };
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) return { ok: false, reason: 'invalid_id' };
+  const res = await cloudRequest(`/exhibitions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (res.ok || res.status === 404) return { ok: true };
+  return { ok: false, reason: res.reason };
+}
+
+export interface CloudExhibitionsPullResult {
+  ok: boolean;
+  exhibitions: Exhibition[];
+  reason?: string;
+}
+
+/**
+ * Downloads every exhibition placement of the owner's spaces:
+ * `GET /api/spaces` → for each space `GET /api/spaces/:spaceId/exhibitions`.
+ * Returned rows carry `cloudSyncedAt` so the store can merge them without re-pushing.
+ */
+export async function pullExhibitionsFromCloud(): Promise<CloudExhibitionsPullResult> {
+  if (!(await isCloudActive())) return { ok: false, exhibitions: [], reason: 'db_unconfigured' };
+  const spacesRes = await cloudRequest('/spaces', { method: 'GET' });
+  if (!spacesRes.ok) return { ok: false, exhibitions: [], reason: spacesRes.reason };
+  const rows = Array.isArray(spacesRes.data?.spaces) ? (spacesRes.data?.spaces as unknown[]) : [];
+  const out: Exhibition[] = [];
+  const now = new Date().toISOString();
+  for (const rowRaw of rows.slice(0, 100)) {
+    const row = asRecord(rowRaw);
+    const spaceId = typeof row?.id === 'string' ? row.id : '';
+    if (!spaceId) continue;
+    const listRes = await cloudRequest(`/spaces/${encodeURIComponent(spaceId)}/exhibitions`, { method: 'GET' });
+    if (!listRes.ok) continue;
+    const items = Array.isArray(listRes.data?.exhibitions) ? (listRes.data?.exhibitions as unknown[]) : [];
+    for (const itemRaw of items) {
+      const ex = normalizeExhibition(itemRaw);
+      if (!ex) continue;
+      out.push({ ...ex, spaceId, cloudSyncedAt: now });
+    }
+  }
+  return { ok: true, exhibitions: out };
 }
