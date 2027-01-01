@@ -1,11 +1,16 @@
 /**
- * Reading Atlas — personal journal store (Milestone 3).
+ * Reading Atlas — personal journal store (Milestone 3 → Discovery Loop v3).
  *
  * Collected quotes (문장 도감), one-line margin notes (여백 노트), quiet
- * contemplation seconds and the atlas visited/saved marks are persisted in a
- * single `localStorage` document: `reading_atlas_journal_v1`.
+ * contemplation seconds, the atlas visited/saved marks and the books opened
+ * (readBookIds) are persisted in a single `localStorage` document:
+ * `reading_atlas_journal_v1`.
+ *
+ * Discovery Loop v3 extends the v1 document **additively only**: `readBookIds`
+ * is optional on disk and defaults to `[]` when missing, so every pre-PR9 save
+ * loads with zero errors and zero data loss.
  */
-import { QUOTES, getQuoteById } from './quotes';
+import { QUOTES, getCollection, getQuoteById, formatQuoteYear, QUOTE_COUNT } from './quotes';
 
 export const JOURNAL_KEY = 'reading_atlas_journal_v1';
 
@@ -23,6 +28,11 @@ export interface JournalData {
     visited: string[];
     saved: string[];
   };
+  /**
+   * Ids of books opened in the Classic Reader (열어 본 책), in first-open order.
+   * Added in Discovery Loop v3; old saves without this field normalize to [].
+   */
+  readBookIds?: string[];
   updatedAt: string;
 }
 
@@ -34,11 +44,31 @@ function emptyJournal(): JournalData {
     quotes: {},
     contemplationSeconds: 0,
     atlas: { visited: [], saved: [] },
+    readBookIds: [],
     updatedAt: new Date().toISOString()
   };
 }
 
-function normalize(raw: unknown): JournalData {
+function normalizeReadBookIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of raw) {
+    if (typeof value !== 'string') continue;
+    if (seen.has(value)) continue;
+    // Ignore stale ids that no longer exist in the catalog; never throw.
+    if (!getQuoteById(value)) continue;
+    seen.add(value);
+    out.push(value);
+  }
+  return out;
+}
+
+/**
+ * Normalizes any stored `reading_atlas_journal_v1` document into the current
+ * shape. Every new field is optional and back-filled, never required.
+ */
+export function normalizeJournal(raw: unknown): JournalData {
   const base = emptyJournal();
   if (!raw || typeof raw !== 'object') return base;
   const r = raw as Partial<JournalData>;
@@ -59,8 +89,12 @@ function normalize(raw: unknown): JournalData {
   return {
     version: 1,
     quotes,
-    contemplationSeconds: typeof r.contemplationSeconds === 'number' && Number.isFinite(r.contemplationSeconds) ? Math.max(0, r.contemplationSeconds) : 0,
+    contemplationSeconds:
+      typeof r.contemplationSeconds === 'number' && Number.isFinite(r.contemplationSeconds)
+        ? Math.max(0, r.contemplationSeconds)
+        : 0,
     atlas: { visited, saved },
+    readBookIds: normalizeReadBookIds(r.readBookIds),
     updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : base.updatedAt
   };
 }
@@ -82,7 +116,7 @@ export function loadJournal(): JournalData {
     try {
       const raw = window.localStorage.getItem(JOURNAL_KEY);
       if (raw) {
-        memory = normalize(JSON.parse(raw));
+        memory = normalizeJournal(JSON.parse(raw));
         return memory;
       }
     } catch {
@@ -90,6 +124,7 @@ export function loadJournal(): JournalData {
     }
   }
   if (!memory) memory = emptyJournal();
+  if (!memory.readBookIds) memory.readBookIds = [];
   return memory;
 }
 
@@ -161,6 +196,31 @@ export function setQuoteNote(id: string, note: string): void {
   persist(data);
 }
 
+/* ---------------- books opened (열어 본 책) ---------------- */
+
+export function getReadBookIds(): string[] {
+  return [...(loadJournal().readBookIds ?? [])];
+}
+
+export function hasReadBook(id: string): boolean {
+  return (loadJournal().readBookIds ?? []).includes(id);
+}
+
+/**
+ * Record that a book was opened in the Classic Reader. Additive: appends the
+ * id once, leaves everything else in the journal untouched. Returns true when
+ * the id was newly added.
+ */
+export function markBookRead(id: string): boolean {
+  if (!getQuoteById(id)) return false;
+  const data = loadJournal();
+  if (!data.readBookIds) data.readBookIds = [];
+  if (data.readBookIds.includes(id)) return false;
+  data.readBookIds.push(id);
+  persist(data);
+  return true;
+}
+
 /* ---------------- contemplation ---------------- */
 
 export function addContemplation(seconds: number): void {
@@ -217,17 +277,24 @@ export interface JournalSummary {
   contemplationMinutes: number;
   atlasVisited: number;
   atlasSaved: number;
+  /** Books opened at least once in the Classic Reader (열어 본 책). */
+  booksOpened: number;
+  /** Total books on the curated shelf (28). */
+  booksTotal: number;
 }
 
 export function getSummary(data: JournalData = loadJournal()): JournalSummary {
   const entries = Object.values(data.quotes);
+  const readIds = data.readBookIds ?? [];
   return {
     quotesCollected: entries.length,
     notesWritten: entries.filter((e) => e.note.trim().length > 0).length,
     contemplationSeconds: data.contemplationSeconds,
     contemplationMinutes: Math.floor(data.contemplationSeconds / 60),
     atlasVisited: data.atlas.visited.length,
-    atlasSaved: data.atlas.saved.length
+    atlasSaved: data.atlas.saved.length,
+    booksOpened: readIds.length,
+    booksTotal: QUOTE_COUNT
   };
 }
 
@@ -239,7 +306,19 @@ function formatDate(iso: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** One-click Markdown export of the whole study (collected quotes + margin notes). */
+/** Collection label pair used in Markdown export, e.g. "스토아의 서가 / Stoic Discipline". */
+function collectionLabel(id: string): string {
+  if (id === 'stoic' || id === 'east-asia' || id === 'literature' || id === 'philosophy') {
+    const c = getCollection(id);
+    return `${c.labelKo} (${c.label})`;
+  }
+  return id;
+}
+
+/**
+ * One-click Markdown export of the whole study (collected quotes + margin
+ * notes). Enriched with shelf / collection labels and the books opened list.
+ */
 export function buildJournalMarkdown(data: JournalData = loadJournal()): string {
   const summary = getSummary(data);
   const stamp = new Date();
@@ -251,8 +330,19 @@ export function buildJournalMarkdown(data: JournalData = loadJournal()): string 
   lines.push(`_Exported ${dateStr} · George Peabody Library (1878)_`);
   lines.push('');
   lines.push(`- Quotes collected: **${summary.quotesCollected} / ${QUOTES.length}**`);
+  lines.push(`- Books opened: **${summary.booksOpened} / ${summary.booksTotal}**`);
   lines.push(`- Margin notes written: **${summary.notesWritten}**`);
   lines.push(`- Quiet contemplation: **${summary.contemplationMinutes} min** (${summary.contemplationSeconds} s)`);
+  lines.push('');
+  lines.push('## 컬렉션별 수집 현황 · Collections');
+  lines.push('');
+  for (const cid of ['stoic', 'east-asia', 'literature', 'philosophy'] as const) {
+    const c = getCollection(cid);
+    const shelf = QUOTES.filter((q) => q.collection === cid);
+    const collectedCount = shelf.filter((q) => !!data.quotes[q.id]).length;
+    const readCount = shelf.filter((q) => (data.readBookIds ?? []).includes(q.id)).length;
+    lines.push(`- **${c.labelKo}** · ${c.label} (${c.shelfLabel}) — 문장 ${collectedCount}/${shelf.length} · 열어 본 책 ${readCount}/${shelf.length}`);
+  }
   lines.push('');
   lines.push('## 문장 도감 · Collected Quotes');
   lines.push('');
@@ -264,7 +354,10 @@ export function buildJournalMarkdown(data: JournalData = loadJournal()): string 
   }
   collected.forEach((q, i) => {
     const entry = data.quotes[q.id];
+    const c = getCollection(q.collection);
     lines.push(`### ${i + 1}. ${q.author} — ${q.work} (${q.locator})`);
+    lines.push('');
+    lines.push(`**[서가]** ${c.labelKo} · ${c.label} · ${q.shelfLabel} · ${formatQuoteYear(q.year)}`);
     lines.push('');
     lines.push(`> ${q.en}`);
     lines.push('');
@@ -278,6 +371,21 @@ export function buildJournalMarkdown(data: JournalData = loadJournal()): string 
       lines.push('');
     }
   });
+
+  lines.push('## 열어 본 책 · Books Opened');
+  lines.push('');
+  const opened = (data.readBookIds ?? [])
+    .map((id) => getQuoteById(id))
+    .filter((q): q is NonNullable<typeof q> => !!q);
+  if (opened.length === 0) {
+    lines.push('_아직 펼쳐 본 책이 없습니다._');
+    lines.push('');
+  } else {
+    opened.forEach((q) => {
+      lines.push(`- [${collectionLabel(q.collection)} · ${q.shelfLabel}] ${q.work} (${q.workKo}) — ${q.author} · ${formatQuoteYear(q.year)}`);
+    });
+    lines.push('');
+  }
 
   lines.push('---');
   lines.push('');

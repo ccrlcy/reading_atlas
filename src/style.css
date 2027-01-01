@@ -3529,3 +3529,880 @@ body.in-shared-building .bld-hud {
     max-width: none;
   }
 }
+
+/* ================================================================== */
+/* Discovery Loop v3 — Shelf Picker · Reader breadcrumb · My Study    */
+/* (Travertine #F5F3EE / Emerald #1E4D3B / Brass #B88A44 · 1px rules)  */
+/* ================================================================== */
+
+/* Inside the personal library the editorial sheets sit above the 3D HUD. */
+body.in-personal-library .scrim {
+  z-index: 55;
+}
+
+body.in-personal-library .sheet {
+  z-index: 60;
+}
+
+body.in-personal-library.has-drawer .pl-hud {
+  pointer-events: none;
+}
+
+/* ---------------- Book Reader: collection breadcrumb ---------------- */
+
+.bookreader__crumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.bookreader__crumb-root {
+  color: var(--brass);
+}
+
+.bookreader__crumb-col {
+  color: var(--muted);
+}
+
+.bookreader__crumb-book {
+  color: var(--ink);
+}
+
+.bookreader__crumb-sep {
+  color: var(--hairline-strong);
+}
+
+.bookreader__shelf-btn {
+  margin-left: auto;
+  padding: 4px 8px;
+  border: 1px solid var(--rule);
+  background: transparent;
+  font-family: var(--font-ko);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--ink);
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.bookreader__shelf-btn:hover {
+  border-color: var(--brass);
+  color: var(--accent);
+}
+
+.bookreader__reflect {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  background: var(--canvas);
+}
+
+.bookreader__reflect-kicker {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--brass);
+}
+
+.bookreader__reflect-ko {
+  margin: 0;
+  font-family: var(--font-ko-serif);
+  font-weight: 600;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.bookreader__reflect-en {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.bookreader__actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.bookreader__study-btn {
+  padding: 9px 12px;
+  border: 1px solid var(--rule);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-ko);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+}
+
+.bookreader__study-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--canvas);
+}
+
+.bookreader__nav-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+
+.bookreader__booknav {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--rule);
+  background: transparent;
+  font-family: var(--font-ko);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+}
+
+.bookreader__booknav:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--canvas);
+}
+
+.bookreader__nav-row .bookreader__pager-count {
+  height: 34px;
+  flex: 0 0 auto;
+  border: 1px solid var(--rule);
+}
+
+/* ---------------- Shelf Collection / Book Picker ---------------- */
+
+.shelf {
+  width: min(780px, 100vw);
+}
+
+.shelf__body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 20px clamp(20px, 3vw, 30px) 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+
+.shelf__plate {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  color: var(--brass);
+}
+
+.shelf__title {
+  margin: 8px 0 3px;
+  font-family: var(--font-serif);
+  font-weight: 420;
+  font-size: clamp(26px, 3.4vw, 32px);
+  line-height: 1.04;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.shelf__ko {
+  margin: 0;
+  font-family: var(--font-ko-serif);
+  font-weight: 600;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.shelf__tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border: 1px solid var(--rule);
+}
+
+.shelf-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 9px 10px 8px;
+  border: none;
+  border-right: 1px solid var(--rule);
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--ink);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.shelf-tab:last-child {
+  border-right: none;
+}
+
+.shelf-tab__ko {
+  font-family: var(--font-ko-serif);
+  font-weight: 600;
+  font-size: 12.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.shelf-tab__meta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.shelf-tab:hover {
+  background: var(--canvas);
+}
+
+.shelf-tab.is-active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.shelf-tab.is-active .shelf-tab__meta {
+  color: inherit;
+  opacity: 0.72;
+}
+
+.shelf__tools {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.shelf__status {
+  flex: 0 0 auto;
+  display: flex;
+  border: 1px solid var(--rule);
+}
+
+.shelf__status button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: none;
+  border-right: 1px solid var(--rule);
+  border-radius: 0;
+  background: transparent;
+  font-family: var(--font-ko);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.shelf__status button:last-child {
+  border-right: none;
+}
+
+.shelf__status button::after {
+  content: attr(data-count);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+  opacity: 0.8;
+}
+
+.shelf__status button:hover {
+  color: var(--accent);
+}
+
+.shelf__status button.is-active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.shelf__search {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 11px;
+  border: 1px solid var(--rule);
+  background: var(--canvas);
+  transition: border-color 0.2s ease;
+}
+
+.shelf__search:focus-within {
+  border-color: var(--brass);
+}
+
+.shelf__search-icon {
+  position: relative;
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+}
+
+.shelf__search-icon::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 4px;
+  height: 1px;
+  background: var(--muted);
+  transform: rotate(45deg);
+}
+
+.shelf__search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 9px 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-ko);
+  font-size: 12px;
+}
+
+.shelf__search input::placeholder {
+  color: var(--muted);
+  opacity: 0.72;
+}
+
+.shelf__meta-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.shelf__blurb {
+  margin: 0;
+  font-family: var(--font-ko);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.shelf__count {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  color: var(--brass);
+  white-space: nowrap;
+}
+
+.shelf__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-content: start;
+}
+
+.scard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 12px 13px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.scard:hover {
+  border-color: var(--accent);
+  background: var(--canvas);
+}
+
+.scard__top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.scard__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.scard__badge {
+  padding: 2px 5px;
+  border: 1px solid var(--rule);
+  font-family: var(--font-ko);
+  font-size: 9px;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.scard__badge--shelf {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+
+.scard__badge--collected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.scard__badge--read {
+  border-color: var(--brass);
+  color: var(--brass);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+
+.scard__num {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.scard__title {
+  font-family: var(--font-serif);
+  font-weight: 420;
+  font-size: 18px;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.scard__title-ko {
+  font-family: var(--font-ko-serif);
+  font-weight: 600;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ink);
+  opacity: 0.88;
+}
+
+.scard__author {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+
+.scard__author em {
+  margin-left: 6px;
+  font-style: normal;
+  font-family: var(--font-ko);
+  font-size: 10.5px;
+}
+
+.scard__excerpt {
+  margin-top: 5px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-family: var(--font-ko);
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.scard__foot {
+  width: 100%;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--rule);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.scard__year {
+  flex: 0 0 auto;
+}
+
+.scard__shelf {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scard__cta {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-family: var(--font-ko);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.shelf__empty {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 30px 18px;
+  border: 1px solid var(--rule);
+  text-align: center;
+}
+
+.shelf__empty-title {
+  margin: 0;
+  font-family: var(--font-ko-serif);
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.shelf__empty-ko {
+  margin: 0 0 4px;
+  font-family: var(--font-ko);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* ---------------- My Study: progress · picks · collection pills ---------------- */
+
+.journal__progress {
+  margin: -8px 0 20px;
+  padding: 10px 12px 11px;
+  border: 1px solid var(--rule);
+  background: var(--canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.journal__progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+}
+
+.journal__progress-kicker {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: var(--brass);
+}
+
+.journal__progress-text {
+  font-family: var(--font-ko);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.journal__progress-bar {
+  height: 2px;
+  background: var(--rule);
+  overflow: hidden;
+}
+
+.journal__progress-fill {
+  display: block;
+  width: 0%;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+
+.journal__recs-section {
+  margin-bottom: 22px;
+}
+
+.journal__recs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.jrec {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.jrec:hover {
+  border-color: var(--accent);
+  background: var(--canvas);
+}
+
+.jrec__badge {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  margin-top: 1px;
+  padding: 2px 5px;
+  border: 1px solid var(--accent);
+  font-family: var(--font-ko);
+  font-size: 9px;
+  line-height: 1.3;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.jrec__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.jrec__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-serif);
+  font-weight: 420;
+  font-size: 14.5px;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.jrec__title em {
+  margin-left: 6px;
+  font-style: normal;
+  font-family: var(--font-ko-serif);
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.jrec__meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.jrec__cta {
+  flex: 0 0 auto;
+  font-family: var(--font-ko);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.journal__recs-empty {
+  margin: 0 0 4px;
+  font-family: var(--font-ko);
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.journal__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.jpull {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ko);
+  font-size: 10.5px;
+  font-weight: 500;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+}
+
+.jpull em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  opacity: 0.8;
+}
+
+.jpull:hover {
+  border-color: var(--brass);
+  color: var(--accent);
+}
+
+.jpull.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.jcard__meta {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.jcard__shelf {
+  padding: 1px 5px;
+  border: 1px solid var(--rule);
+  color: var(--muted);
+}
+
+/* ---------------- Discovery Loop v3 responsive ---------------- */
+
+@media (max-width: 760px) {
+  .shelf__body {
+    padding: 14px 16px 22px;
+    gap: 12px;
+  }
+
+  .shelf__tabs {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .shelf__tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .shelf-tab {
+    flex: 0 0 auto;
+    min-width: 92px;
+  }
+
+  .shelf__tools {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .shelf__status {
+    align-self: stretch;
+  }
+
+  .shelf__status button {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
+  .shelf__meta-line {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .shelf__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .bookreader__crumb {
+    font-size: 8px;
+    letter-spacing: 0.08em;
+  }
+
+  .bookreader__reflect {
+    padding: 9px 10px;
+  }
+
+  .journal__pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+
+  .journal__pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  .jpull {
+    flex: 0 0 auto;
+  }
+
+  .journal__progress {
+    margin-top: -10px;
+  }
+}
+
+@media (max-width: 380px) {
+  .bookreader__booknav {
+    font-size: 10px;
+    height: 32px;
+  }
+
+  .bookreader__nav-row .bookreader__pager-count {
+    height: 32px;
+  }
+}

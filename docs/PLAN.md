@@ -22,6 +22,7 @@
 | **도서관 캐릭터 상호작용** | 3인칭 캐릭터 이동·OBB 충돌·가구 상호작용(앉기/책상/서가)·벽 오클루전 카메라 | **완료 (머지)** | PR #6 (`de659ee`) |
 | **공동 건물 복도·번호 방문** | `classic-hall` 공동 복도(로비→복도→휴식 라운지), 번호 매긴 방 문 배정·입장/퇴장 흐름, 절차적 재질(회벽·월넛 세장·에메랄드 러너·창호·황동 스콘) | **완료 (머지)** | PR #7 (`884f17b`) |
 | **개인 방 3D 그래픽 리빌드** | 개인 방·개인 도서관 내부를 공동 건물 수준으로 재구축(3테마 플라스터·판재 마루·몰딩·창살 창·빛기둥·러그·스콘, 가구 디테일, 에디터/보행 벽 오클루전 전면 수정) | **완료 · 라이브 배포** | PR #8 (`c4f1107`) · Worker `fdb7f325` |
+| **3단계: 독서·콘텐츠 발견 시스템** | 퍼블릭 도메인 고전 **28선 · 4개 컬렉션**(스토아·동양·문학·철학), 서가 `[E]` **Shelf Collection / Book Picker**(컬렉션 탭·추천/읽은 책·제목/저자 검색), Book Reader 컬렉션 빵·같은 서가 이전/다음 책·1탭 문장 수집·`MY STUDY에서 보기`, `MY STUDY` 진도 요약·컬렉션 필·추천 미열람·`다시 읽기`, `readBookIds` 추가 호환 저장·컬렉션 라벨 MD 내보내기 | **PR 검토 대기** | `feature/reading-discovery-loop` |
 | **다음: 리깅 캐릭터 & 디테일** | 안경 분리 A-포즈 3D 리깅 GLB 교체(`attachAnimationMixer` 연동), 모바일 우상단 메뉴 가독성 스크림, 실시간 멀티플레이(Durable Objects) | 대기 | — |
 
 ---
@@ -149,3 +150,15 @@
 - **벽 오클루전**: 카메라가 벽 바깥 또는 근접 시 해당 벽을 완전히 페이드아웃(에디터 오비트·보행/뷰 모두), 코너에서 2면이 동시에 가려지는 경우도 처리해 편집 화면 우측의 잘린 벽면 제거
 - **검증**: `npm run build`(`tsc --noEmit && vite build`) 0 errors · Playwright 1회 패스(`1280×720` + `390×844`)로 3종 테마 순환·에디터 오클루전·모바일 조이스틱/프롬프트·저장 스키마 확인, 콘솔/페이지/네트워크 오류 0
 
+
+---
+
+## 9. 3단계: 독서·콘텐츠 발견 시스템 (`feature/reading-discovery-loop` PR 검토 대기)
+
+책장과 독서를 하나의 보상형 발견 루프로 잇는 PR이다. `reading_atlas_spaces_v1` 스키마와 `PeabodyScene` / `SharedBuildingScene` / `PersonalLibraryScene` 3D 지오메트리는 건드리지 않았고, 기존 `reading_atlas_journal_v1` 저장은 **추가 필드(`readBookIds?: string[]`, 기본 `[]`)만** 확장해 100% 하위 호환된다.
+
+- **큐레이션 고전 28선 · 4 컬렉션**: 기존 12편은 ID·원문·번역·출처를 그대로 유지하고 16편의 pre-1929 퍼블릭 도메인 고전을 추가(`stoic` · `east-asia` · `literature` · `philosophy` 각 7권). 각 항목에 `year`, `collection`, `shelfLabel`, `reflectionPrompt`(KO/EN) 추가, 번역 출처(Project Gutenberg / Standard Ebooks / PD) 명시 — `src/game/quotes.ts`
+- **책장 ↔ 책 발견 피커(Shelf Collection / Book Picker)**: 피바디 아트리움·개인 도서관/개인 방의 책장 `[E]`/TAP 이 공용 피커를 연다. 트래버틴/에메랄드/브래스 · 1px 헤어라인 · 그림자 0. 4개 컬렉션 탭(+전체), `추천`/`읽은 책` 필터, 제목·저자 검색, `문장 수집됨`/`읽음` 상태 배지, 카드 클릭 시 Book Reader 직행 — `src/ui/shelfPicker.ts`
+- **Reader ↔ MY STUDY 루프**: 리더에 컬렉션 빵(서가 › 컬렉션 › 책), 같은 컬렉션 안 `이전 책`/`다음 책`, 1탭 `문장 수집`, 여백 노트, `MY STUDY에서 보기`, `책장 보기` 추가. MY STUDY에 `수집한 문장 N · 열어 본 책 M / 28` 진도 요약, 컬렉션 필, 추천 미열람 3선, `다시 읽기` 추가. Markdown 내보내기는 컬렉션별 현황·서가 라벨·열어 본 책 목록으로 확장 — `src/ui/bookReader.ts`, `src/ui/journalDrawer.ts`, `src/game/journal.ts`
+- **빠른 독서 유지**: 책상/좌석 `[E]` 빠른 읽기는 그대로이며, 리더의 `책장 보기`로 같은 서가 피커를 바로 열 수 있다.
+- **검증**: `tsc --noEmit && vite build` 0 errors · Playwright 1회 패스(`1280×720` + `390×844`)로 pre-PR9 `reading_atlas_journal_v1`(readBookIds 없음) 마이그레이션·28선·피커 필터/검색·리더 수집·MY STUDY 루프·개인 방 피커·MD 내보내기 확인, 콘솔/페이지/네트워크 오류 0 (`ra-pr9-shelf-picker.png`, `ra-pr9-reader-collect.png`, `ra-pr9-study-mobile.png`)
