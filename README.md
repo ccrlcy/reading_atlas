@@ -107,3 +107,8 @@ python3 scripts/capture.py            # → /workspace/browser/reading-atlas-pea
 - [`docs/PLAN.md`](docs/PLAN.md) — 초기 컨셉, 시장 벤치마크, UX 루프, 로드맵
 - [`docs/GRAPHICS_AND_UI_SPEC.md`](docs/GRAPHICS_AND_UI_SPEC.md) — 2026 외부 사례 기반 3D 그래픽 파이프라인, 신규 UI 컬러 팔레트, Phase 0~3 스펙
 - [`CREDITS.md`](CREDITS.md) — 오픈소스·서체·레퍼런스 출처
+
+
+## 통합 제품 명세 (2027-01-01)
+
+- [`docs/PRODUCT_SYSTEM_SPEC.md`](docs/PRODUCT_SYSTEM_SPEC.md) — 확정된 캐릭터·개인/공동 도서관·창작물 승인·소셜·역할·데이터 모델·M5~M12 개발 명세
