@@ -1,18 +1,33 @@
 /**
- * Reading Atlas — Classic Book Reader sheet + Contemplation Timer (Milestone 2/3).
+ * Reading Atlas — Classic Book Reader sheet + Contemplation Timer (Milestone 2/3 → Discovery Loop v3).
  *
- * A right-hand editorial sheet: EN original + Korean translation + author/work
- * metadata, page-turn arrows, a "Save Quote" bookmark, a one-line margin note
- * (persisted via game/journal.ts) and a 5 / 15 / 25-minute contemplation timer
- * with a hairline progress bar and a gentle chime.
+ * A right-hand editorial sheet: collection breadcrumb, EN original + Korean
+ * translation + reflection prompt, author/work metadata, same-collection
+ * prev/next book arrows, a 1-tap 문장 수집 bookmark, a "MY STUDY에서 보기"
+ * jump, a "책장 보기" picker jump, a one-line margin note (persisted via
+ * game/journal.ts) and a 5 / 15 / 25-minute contemplation timer with a
+ * hairline progress bar and a gentle chime.
  */
-import { QUOTES, type ClassicPassage } from '../game/quotes';
+import {
+  QUOTES,
+  formatQuoteYear,
+  getAdjacentInCollection,
+  getCollection,
+  getCollectionPosition,
+  getQuoteIndex,
+  type ClassicPassage,
+  type CollectionId
+} from '../game/quotes';
 import * as journal from '../game/journal';
 import type { LibraryAudio } from '../game/audio';
 import type { DrawerManager, ManagedDrawer } from './drawerManager';
 
 export interface BookReaderCallbacks {
   onOpenChange?: (open: boolean, index: number) => void;
+  /** Jump to MY STUDY with the given shelf collection focused. */
+  onOpenStudy?: (collection: CollectionId) => void;
+  /** Open the Shelf Collection / Book Picker at the given collection. */
+  onOpenShelf?: (collection: CollectionId) => void;
 }
 
 type TimerState = 'idle' | 'running' | 'paused' | 'done';
@@ -47,16 +62,23 @@ export class BookReader implements ManagedDrawer {
 
   private el: {
     close: HTMLButtonElement;
+    crumbShelf: HTMLElement;
+    crumbCollection: HTMLElement;
+    crumbBook: HTMLElement;
     index: HTMLElement;
     era: HTMLElement;
     page: HTMLElement;
     en: HTMLElement;
     ko: HTMLElement;
     note: HTMLElement;
+    reflectKo: HTMLElement;
+    reflectEn: HTMLElement;
     author: HTMLElement;
     work: HTMLElement;
     save: HTMLButtonElement;
     saveLabel: HTMLElement;
+    openStudy: HTMLButtonElement;
+    openShelf: HTMLButtonElement;
     count: HTMLElement;
     prev: HTMLButtonElement;
     next: HTMLButtonElement;
@@ -95,16 +117,23 @@ export class BookReader implements ManagedDrawer {
     const q = <T extends HTMLElement>(sel: string): T => el.querySelector<T>(sel)!;
     this.el = {
       close: q<HTMLButtonElement>('[data-close]'),
+      crumbShelf: q('[data-crumb-shelf]'),
+      crumbCollection: q('[data-crumb-collection]'),
+      crumbBook: q('[data-crumb-book]'),
       index: q('[data-index]'),
       era: q('[data-era]'),
       page: q('[data-page]'),
       en: q('[data-en]'),
       ko: q('[data-ko]'),
       note: q('[data-note]'),
+      reflectKo: q('[data-reflect-ko]'),
+      reflectEn: q('[data-reflect-en]'),
       author: q('[data-author]'),
       work: q('[data-work]'),
       save: q<HTMLButtonElement>('[data-save]'),
       saveLabel: q('[data-save-label]'),
+      openStudy: q<HTMLButtonElement>('[data-open-study]'),
+      openShelf: q<HTMLButtonElement>('[data-open-shelf]'),
       count: q('[data-count]'),
       prev: q<HTMLButtonElement>('[data-prev]'),
       next: q<HTMLButtonElement>('[data-next]'),
@@ -124,6 +153,8 @@ export class BookReader implements ManagedDrawer {
     this.el.next.addEventListener('click', () => this.next());
     this.el.save.addEventListener('click', () => this.toggleSaveQuote());
     this.el.saveNote.addEventListener('click', () => this.commitNote(true));
+    this.el.openStudy.addEventListener('click', () => this.cb.onOpenStudy?.(this.currentQuote.collection));
+    this.el.openShelf.addEventListener('click', () => this.cb.onOpenShelf?.(this.currentQuote.collection));
     this.el.noteInput.addEventListener('input', () => {
       this.noteDirty = true;
       this.el.noteStatus.textContent = 'Unsaved · 저장 대기';
@@ -163,14 +194,27 @@ export class BookReader implements ManagedDrawer {
           <button class="sheet__close" type="button" data-close aria-label="Close book reader">×</button>
         </div>
         <div class="bookreader__body">
+          <nav class="bookreader__crumb" aria-label="Shelf breadcrumb">
+            <span class="bookreader__crumb-root" data-crumb-shelf></span>
+            <span class="bookreader__crumb-sep" aria-hidden="true">›</span>
+            <span class="bookreader__crumb-col" data-crumb-collection></span>
+            <span class="bookreader__crumb-sep" aria-hidden="true">›</span>
+            <span class="bookreader__crumb-book" data-crumb-book></span>
+            <button class="bookreader__shelf-btn" type="button" data-open-shelf>책장 보기</button>
+          </nav>
           <div class="bookreader__meta">
-            <span class="bookreader__index" data-index>01 / 12</span>
+            <span class="bookreader__index" data-index>01 / ${QUOTES.length}</span>
             <span class="bookreader__era" data-era></span>
           </div>
           <div class="bookreader__page" data-page>
             <blockquote class="bookreader__en" data-en></blockquote>
             <p class="bookreader__ko" data-ko></p>
             <p class="bookreader__note" data-note></p>
+            <div class="bookreader__reflect">
+              <span class="bookreader__reflect-kicker">Reflection · 생각해 볼 질문</span>
+              <p class="bookreader__reflect-ko" data-reflect-ko></p>
+              <p class="bookreader__reflect-en" data-reflect-en></p>
+            </div>
             <div class="bookreader__source">
               <span class="bookreader__author" data-author></span>
               <span class="bookreader__work" data-work></span>
@@ -179,13 +223,14 @@ export class BookReader implements ManagedDrawer {
           <div class="bookreader__actions">
             <button class="bookreader__save" type="button" data-save aria-pressed="false">
               <span class="bookreader__save-mark" aria-hidden="true"></span>
-              <span data-save-label>Save Quote</span>
+              <span data-save-label>문장 수집</span>
             </button>
-            <div class="bookreader__pager" role="group" aria-label="Passage pages">
-              <button type="button" data-prev aria-label="Previous passage">←</button>
-              <span class="bookreader__pager-count" data-count>01 / 12</span>
-              <button type="button" data-next aria-label="Next passage">→</button>
-            </div>
+            <button class="bookreader__study-btn" type="button" data-open-study>MY STUDY에서 보기</button>
+          </div>
+          <div class="bookreader__nav-row" role="group" aria-label="Books on the same shelf">
+            <button class="bookreader__booknav" type="button" data-prev aria-label="이전 책 (같은 서가)"><span aria-hidden="true">←</span> 이전 책</button>
+            <span class="bookreader__pager-count" data-count>01 / 01</span>
+            <button class="bookreader__booknav" type="button" data-next aria-label="다음 책 (같은 서가)">다음 책 <span aria-hidden="true">→</span></button>
           </div>
           <section class="margin-note">
             <div class="margin-note__head">
@@ -231,6 +276,7 @@ export class BookReader implements ManagedDrawer {
     this.openState = true;
     this.element.classList.add('is-open');
     this.element.setAttribute('aria-hidden', 'false');
+    this.markCurrentRead();
     this.applyJournalState();
     this.cb.onOpenChange?.(true, this.index);
   }
@@ -261,12 +307,20 @@ export class BookReader implements ManagedDrawer {
     this.drawers.open('reader');
   }
 
+  /** Move to the previous / next book on the same shelf collection. */
   next(): void {
-    this.setPassage(this.index + 1, true);
+    this.stepInCollection(1);
   }
 
   prev(): void {
-    this.setPassage(this.index - 1, true);
+    this.stepInCollection(-1);
+  }
+
+  private stepInCollection(direction: 1 | -1): void {
+    const target = getAdjacentInCollection(this.currentQuote.id, direction);
+    const index = getQuoteIndex(target.id);
+    if (index < 0) return;
+    this.setPassage(index, true);
   }
 
   private setPassage(index: number, withFlip: boolean): void {
@@ -277,6 +331,7 @@ export class BookReader implements ManagedDrawer {
     this.index = next;
     this.noteDirty = false;
     this.renderPassage();
+    if (this.openState) this.markCurrentRead();
     this.applyJournalState();
     if (withFlip) {
       this.audio.pageTurn();
@@ -292,20 +347,35 @@ export class BookReader implements ManagedDrawer {
     }
   }
 
+  /** Record the open book in MY STUDY's "열어 본 책" list (additive journal field). */
+  private markCurrentRead(): void {
+    journal.markBookRead(this.currentQuote.id);
+  }
+
   private renderPassage(): void {
     const q = this.currentQuote;
+    const c = getCollection(q.collection);
+    const pos = getCollectionPosition(q.id);
     const num = String(this.index + 1).padStart(2, '0');
     const total = String(QUOTES.length).padStart(2, '0');
     this.el.index.textContent = `${num} / ${total}`;
-    this.el.count.textContent = `${num} / ${total}`;
+    this.el.count.textContent = `${String(pos.position).padStart(2, '0')} / ${String(pos.total).padStart(2, '0')}`;
+    // Collection breadcrumb: Stoic Shelf › 스토아의 서가 › Meditations
+    this.el.crumbShelf.textContent = c.shelfLabel;
+    this.el.crumbCollection.textContent = c.labelKo;
+    this.el.crumbBook.textContent = `${q.work} · ${formatQuoteYear(q.year)}`;
     this.el.era.textContent = q.era;
     this.el.en.textContent = `“${q.en}”`;
     this.el.ko.textContent = q.ko;
     this.el.note.textContent = q.note;
+    this.el.reflectKo.textContent = q.reflectionPrompt.ko;
+    this.el.reflectEn.textContent = q.reflectionPrompt.en;
     this.el.author.textContent = `${q.author} · ${q.authorKo}`;
-    this.el.work.textContent = `${q.work} (${q.workKo}) · ${q.locator}`;
+    this.el.work.textContent = `${q.work} (${q.workKo}) · ${q.locator} · ${q.shelfLabel}`;
     this.el.source.textContent = q.source;
     this.el.noteInput.setAttribute('aria-label', `${q.author} — 한 줄 여백 노트`);
+    this.el.prev.setAttribute('title', `${getAdjacentInCollection(q.id, -1).work} (이전 책)`);
+    this.el.next.setAttribute('title', `${getAdjacentInCollection(q.id, 1).work} (다음 책)`);
   }
 
   /** Sync bookmark state + margin note textarea from the journal store. */
@@ -315,7 +385,7 @@ export class BookReader implements ManagedDrawer {
     const saved = !!entry;
     this.el.save.classList.toggle('is-saved', saved);
     this.el.save.setAttribute('aria-pressed', String(saved));
-    this.el.saveLabel.textContent = saved ? 'Saved · In My Study' : 'Save Quote';
+    this.el.saveLabel.textContent = saved ? '수집됨 · In My Study' : '문장 수집';
     this.el.noteInput.value = entry?.note ?? '';
     if (entry?.note) this.el.noteStatus.textContent = 'Saved · MY STUDY에 기록됨';
     else this.el.noteStatus.textContent = 'Local · 이 기기에 저장';
@@ -329,13 +399,9 @@ export class BookReader implements ManagedDrawer {
     if (!nowSaved) {
       this.el.noteInput.value = '';
       this.noteDirty = false;
-      this.el.noteStatus.textContent = 'Removed from My Study';
-    } else {
-      this.el.noteStatus.textContent = 'Collected · 문장 도감에 담김';
     }
     this.applyJournalState();
     if (nowSaved) {
-      // applyJournalState resets the status text — keep the collected confirmation
       this.el.noteStatus.textContent = 'Collected · 문장 도감에 담김';
     } else {
       this.el.noteStatus.textContent = 'Removed from My Study';
@@ -394,10 +460,6 @@ export class BookReader implements ManagedDrawer {
       this.commitElapsed();
       this.renderTimer();
       return;
-    }
-    // idle or paused → run
-    if (this.timerState === 'paused') {
-      // already committed the elapsed portion; keep counting from here
     }
     this.timerState = 'running';
     this.lastTickMs = performance.now();

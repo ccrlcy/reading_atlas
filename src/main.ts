@@ -5,6 +5,7 @@ import { Overlay } from './ui/overlay';
 import { DrawerManager } from './ui/drawerManager';
 import { BookReader, type TimerSnapshot } from './ui/bookReader';
 import { JournalDrawer } from './ui/journalDrawer';
+import { ShelfPicker, type ShelfOpenOptions } from './ui/shelfPicker';
 import { AtlasDrawer } from './ui/atlasDrawer';
 import { VirtualJoystick } from './ui/joystick';
 import { PresenceBar } from './ui/presenceBar';
@@ -12,7 +13,7 @@ import { LibraryAudio } from './game/audio';
 import { ExploreController, type ExploreSnapshot } from './game/movement';
 import { buildPeabodyAnchors } from './game/anchors';
 import { LocalPresenceBus, PresenceHalo, type GreetingKind } from './game/social';
-import { QUOTES } from './game/quotes';
+import { QUOTES, countByCollection, getCollectionPosition, getQuoteIndex } from './game/quotes';
 import * as journal from './game/journal';
 import type { LibrarySpace, SpaceVisibility } from './library/LibrarySpace';
 import { LibrarySpaceManager } from './library/LibrarySpaceManager';
@@ -55,6 +56,7 @@ let peabody!: PeabodyScene;
 let explore!: ExploreController;
 let bookReader!: BookReader;
 let journalDrawer!: JournalDrawer;
+let shelfPicker!: ShelfPicker;
 let atlasDrawer!: AtlasDrawer;
 let presenceBar!: PresenceBar;
 let presenceHalo!: PresenceHalo;
@@ -96,11 +98,22 @@ drawers = new DrawerManager(overlay.scrimEl);
 bookReader = new BookReader(uiRoot, drawers, audio, {
   onOpenChange: (open) => {
     explore?.setReading(open);
+  },
+  onOpenStudy: (collection) => {
+    journalDrawer.focusCollection(collection);
+    drawers.open('study');
+  },
+  onOpenShelf: (collection) => {
+    shelfPicker.openWith({ collection, status: 'recommend' });
   }
 });
 
 journalDrawer = new JournalDrawer(uiRoot, drawers, {
   onOpenPassage: (index) => bookReader.openAt(index)
+});
+
+shelfPicker = new ShelfPicker(uiRoot, drawers, {
+  onOpenBook: (index) => bookReader.openAt(index)
 });
 
 atlasDrawer = new AtlasDrawer(uiRoot, drawers, {
@@ -280,7 +293,8 @@ function enterPersonalSpace(space: LibrarySpace, editMode: boolean, fromBuilding
       },
       onInteractFurniture: (target, state) => {
         if (state === 'INTERACTING' && target.furnitureType === 'bookshelf') {
-          hud?.showToast('서가의 책들을 살펴봅니다. "고전 읽기"로 바로 열 수 있습니다.');
+          // Shelf interaction opens the shared editorial Book Picker (also used by Peabody shelves).
+          shelfPicker.openWith({ collection: 'all', status: 'recommend' });
         } else if (state === 'WRITING' || state === 'READING') {
           hud?.showToast('책상에 자리 잡았습니다. MY STUDY 또는 고전 읽기를 열 수 있습니다.');
         }
@@ -333,6 +347,7 @@ drawers.register({
 });
 drawers.register(bookReader);
 drawers.register(journalDrawer);
+drawers.register(shelfPicker);
 drawers.register(atlasDrawer);
 drawers.register(libraryDrawer);
 
@@ -473,8 +488,9 @@ function handlePrompt(): void {
       bookReader.openAt(bookReader.currentIndex);
       break;
     case 'bookshelf':
+      // Bookshelf interaction opens the Shelf Collection / Book Picker overlay.
       explore.faceAnchor(anchor);
-      bookReader.openAt(pickPassage());
+      shelfPicker.openWith({ collection: 'all', status: 'recommend' });
       break;
     case 'portal':
       explore.faceAnchor(anchor);
@@ -539,6 +555,7 @@ interface DebugApi {
   atlasState: () => ReturnType<AtlasDrawer['getDebugState']>;
   bookReader: {
     openAt: (index: number) => void;
+    openById: (id: string) => boolean;
     next: () => void;
     prev: () => void;
     toggleSave: () => boolean;
@@ -546,7 +563,14 @@ interface DebugApi {
     saveNote: () => void;
     timer: () => TimerSnapshot;
     advanceTimer: (seconds: number) => TimerSnapshot;
-    snapshot: () => { open: boolean; index: number; quoteId: string; saved: boolean; noteValue: string };
+    snapshot: () => { open: boolean; index: number; quoteId: string; collection: string; position: number; collectionTotal: number; saved: boolean; read: boolean; noteValue: string };
+  };
+  catalog: () => { total: number; collections: Record<string, number>; ids: string[] };
+  study: () => ReturnType<JournalDrawer['getDebugState']>;
+  shelf: {
+    open: (opts?: ShelfOpenOptions) => void;
+    close: () => void;
+    state: () => ReturnType<ShelfPicker['getDebugState']>;
   };
   presence: (kind: GreetingKind) => void;
   presenceState: () => { bar: ReturnType<PresenceBar['getState']>; halo: { burst: string | null; quiet: boolean } };
@@ -660,6 +684,12 @@ const api: DebugApi = {
   atlasState: () => atlasDrawer.getDebugState(),
   bookReader: {
     openAt: (index) => bookReader.openAt(index),
+    openById: (id) => {
+      const i = getQuoteIndex(id);
+      if (i < 0) return false;
+      bookReader.openAt(i);
+      return true;
+    },
     next: () => bookReader.next(),
     prev: () => bookReader.prev(),
     toggleSave: () => bookReader.toggleSaveQuote(),
@@ -671,9 +701,26 @@ const api: DebugApi = {
       open: bookReader.isOpen(),
       index: bookReader.currentIndex,
       quoteId: bookReader.currentQuote.id,
+      collection: bookReader.currentQuote.collection,
+      position: getCollectionPosition(bookReader.currentQuote.id).position,
+      collectionTotal: getCollectionPosition(bookReader.currentQuote.id).total,
       saved: journal.hasQuote(bookReader.currentQuote.id),
+      read: journal.hasReadBook(bookReader.currentQuote.id),
       noteValue: (document.querySelector<HTMLTextAreaElement>('[data-note-input]')?.value ?? '')
     })
+  },
+  catalog: () => ({
+    total: QUOTES.length,
+    collections: countByCollection(),
+    ids: QUOTES.map((q) => q.id)
+  }),
+  study: () => journalDrawer.getDebugState(),
+  shelf: {
+    open: (opts) => shelfPicker.openWith(opts ?? {}),
+    close: () => {
+      if (drawers.active === 'shelf') drawers.close();
+    },
+    state: () => shelfPicker.getDebugState()
   },
   presence: (kind) => presenceBar.trigger(kind),
   presenceState: () => ({ bar: presenceBar.getState(), halo: presenceHalo.state }),
