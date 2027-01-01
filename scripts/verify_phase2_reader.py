@@ -11,7 +11,7 @@ check, so the whole run stays inside a couple of minutes even under SwiftShader:
   * screenshots — required 4: entrance (day) · reader close-up (day) · reader close-up
     (dusk 2700K) · mobile entrance (standard). Extras: aisle · reading table ·
     entrance dusk · mobile reader.
-  * GLB request — HTTP 200, Content-Length 1,137,732 B, resource-timing transfer size.
+  * GLB request — HTTP 200, Content-Length 3,023,088 B (v4 rigged reader_male.glb), resource-timing transfer size.
   * placement — feet flush at y = 0.0000, height 1.700 m, clearance to the hero table.
   * idle motion — samples breathing scale.y / sway / yaw over 5.4 s and checks the
     ±0.4 % breathing envelope.
@@ -34,7 +34,7 @@ LAUNCH_ARGS = [
 ]
 
 GLB_NAME = "reader_male.glb"
-EXPECTED_GLB_BYTES = 1137732
+EXPECTED_GLB_BYTES = 3023088
 
 # Scene-space furniture the reader must stay clear of (src/scene/furniture.ts):
 # hero reading table at x = -1.55, z = 2.2 — top spans x -2.03 .. -1.07, z 0.70 .. 3.70.

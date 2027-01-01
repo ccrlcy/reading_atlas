@@ -1,6 +1,7 @@
 import './style.css';
 import { PeabodyScene, type Quality } from './scene/PeabodyScene';
 import type { ThemeMode } from './scene/lighting';
+import { getReaderAvatar, setReaderAvatar, type ReaderAvatar } from './scene/reader';
 import { Overlay } from './ui/overlay';
 import { DrawerManager } from './ui/drawerManager';
 import { BookReader, type TimerSnapshot } from './ui/bookReader';
@@ -99,6 +100,7 @@ overlay = new Overlay(uiRoot, {
   onPreset: (id) => applyPreset(id, false),
   onTheme: (mode) => applyTheme(mode, false),
   onQuality: (q) => applyQuality(q),
+  onAvatar: (avatar) => applyAvatar(avatar),
   onHide: (hidden) => handleHideUi(hidden),
   onWalk: (on) => setWalking(on),
   onToggleDrawer: (id) => drawers.toggle(id),
@@ -716,6 +718,15 @@ const applyQuality = (q: Quality): void => {
   overlay.setQuality(q);
 };
 
+/** Shared M/F reader switch — persisted in localStorage and followed by every scene's ReaderCharacter. */
+const applyAvatar = (avatar: ReaderAvatar): void => {
+  const next = setReaderAvatar(avatar);
+  overlay.setAvatar(next);
+  void peabody.reader.setAvatar(next).then((ok) => {
+    if (!ok) console.warn('[reader] avatar switch failed:', peabody.reader.getMetrics().error);
+  });
+};
+
 function handleHideUi(hidden: boolean): void {
   if (hidden) drawers.close();
   overlay.setUiHidden(hidden);
@@ -817,6 +828,7 @@ document.body.dataset.theme = 'day';
 overlay.setPreset('entrance');
 overlay.setTheme('day');
 overlay.setQuality(initialQuality);
+overlay.setAvatar(getReaderAvatar());
 overlay.setSound(false);
 
 peabody.start();
@@ -829,6 +841,14 @@ interface DebugApi {
   setPreset: (id: string, instant?: boolean) => void;
   setTheme: (mode: ThemeMode, instant?: boolean) => void;
   setQuality: (q: Quality) => void;
+  setAvatar: (avatar: ReaderAvatar) => Promise<{
+    avatar: ReaderAvatar;
+    loaded: boolean;
+    bones: number;
+    skinJoints: number;
+    heightM: number;
+    triangles: number;
+  }>;
   setCamera: (pos: [number, number, number], target: [number, number, number], fov?: number) => void;
   stats: () => Record<string, number | string>;
   readerInfo: () => Record<string, unknown>;
@@ -896,6 +916,7 @@ interface DebugApi {
     interactCharacter: () => boolean;
     wallOcclusion: () => ReturnType<PersonalLibraryScene['getWallOcclusionState']> | null;
     readerPose: () => ReturnType<PersonalLibraryScene['reader']['getPose']> | null;
+    readerInfo: () => ReturnType<PersonalLibraryScene['reader']['getMetrics']> | null;
     exit: () => void;
   };
   building: {
@@ -915,6 +936,7 @@ interface DebugApi {
     interact: () => boolean;
     toast: (text: string) => void;
     hud: () => Record<string, unknown> | null;
+    readerInfo: () => ReturnType<SharedBuildingScene['reader']['getMetrics']> | null;
     activeRoomSpaceId: () => string | null;
     createRoom: (name: string, visibility?: SpaceVisibility) => string;
     deleteSpace: (spaceId: string) => boolean;
@@ -939,6 +961,20 @@ const api: DebugApi = {
   setPreset: (id, instant = true) => applyPreset(id, instant),
   setTheme: (mode, instant = true) => applyTheme(mode, instant),
   setQuality: (q) => applyQuality(q),
+  setAvatar: async (avatar) => {
+    const next = setReaderAvatar(avatar);
+    overlay.setAvatar(next);
+    await peabody.reader.setAvatar(next);
+    const m = peabody.reader.getMetrics();
+    return {
+      avatar: m.avatar,
+      loaded: m.loaded,
+      bones: m.bones,
+      skinJoints: m.skinJoints,
+      heightM: m.heightM,
+      triangles: m.triangles
+    };
+  },
   setCamera: (pos, target, fov) => {
     peabody.camera.position.set(...pos);
     peabody.cameraRig.controls.target.set(...target);
@@ -1084,6 +1120,7 @@ const api: DebugApi = {
     interactCharacter: () => activePersonalScene?.character.interact() ?? false,
     wallOcclusion: () => activePersonalScene?.getWallOcclusionState() ?? null,
     readerPose: () => activePersonalScene?.reader.getPose() ?? null,
+    readerInfo: () => activePersonalScene?.reader.getMetrics() ?? null,
     exit: () => exitPersonalSpace()
   },
   building: {
@@ -1115,6 +1152,7 @@ const api: DebugApi = {
     interact: () => buildingScene?.character.interact() ?? false,
     toast: (text) => buildingHud?.showToast(text),
     hud: () => buildingHud?.getDebugInfo() ?? null,
+    readerInfo: () => buildingScene?.reader.getMetrics() ?? null,
     activeRoomSpaceId: () => activePersonalEditor?.getSpace().id ?? null,
     createRoom: (name, visibility = 'PRIVATE') =>
       spaceManager.createSpace({ type: 'room', name, visibility }).space.id,

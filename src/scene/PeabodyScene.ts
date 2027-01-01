@@ -106,9 +106,10 @@ export class PeabodyScene {
     this.castShadowMeshes.push(...this.furniture.castShadowMeshes);
     this.receiveShadowMeshes.push(...this.furniture.receiveShadowMeshes);
 
-    /* ---------------- Phase 2 · male reader character ------------------ */
-    // Loaded asynchronously (1.14 MB static GLB); the hall renders immediately
-    // and the reader appears as soon as the file + WebP maps are decoded.
+    /* ---------------- Phase 2 · v4 rigged reader character ------------- */
+    // Loaded asynchronously (2.9–3.6 MB rigged GLB, the active M/F avatar); the
+    // hall renders immediately and the reader appears once the file + WebP maps
+    // are decoded. Switching avatars swaps the model in place.
     this.reader = new ReaderCharacter(maxAniso);
     scene.add(this.reader.group);
     this.readerLoad = this.reader.load().then((ok) => {
@@ -119,6 +120,7 @@ export class PeabodyScene {
       this.castShadowMeshes.push(...this.reader.shadowMeshes);
       this.receiveShadowMeshes.push(...this.reader.shadowMeshes);
       this.applyShadowFlags(this.quality === 'high');
+      this.reader.setQuality(this.quality === 'high');
       this.reader.setTheme(this.theme, true);
       return true;
     });

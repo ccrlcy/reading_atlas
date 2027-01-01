@@ -3,18 +3,77 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ThemeMode } from './lighting';
 
 /**
- * Reading Atlas — Phase 2 · the adult male reader character.
+ * Reading Atlas — Phase 2 · the 20s readers (v4, Mixamo-rigged GLBs).
  *
- * A single optimized GLB (Tripo export → glTF-Transform: 35,980 tris, one PBR
- * material, three embedded 1024² WebP maps: base colour / normal / metal-rough).
- * No Draco, no external CDN: `GLTFLoader` decodes the WebP maps natively and
- * the file is served as a plain static asset from `/models/reader_male.glb`.
+ * Two optimized GLBs (Tripo HD → retopology 80k → Mixamo auto-rig → glTF-Transform:
+ * light simplify 0.65 → ~52k tris, one PBR material, three embedded 1536² WebP
+ * maps: base colour / normal / metal-rough). Every `mixamorig:*` joint, skin
+ * weights and TEXCOORD_0 UVs are preserved. No Draco, no external CDN:
+ * `GLTFLoader` decodes the WebP maps natively and the files are served as plain
+ * static assets from `/models/reader_male.glb` and `/models/reader_female.glb`.
+ *
+ * The active avatar (`male` | `female`) is persisted in
+ * `localStorage['reading_atlas_avatar_v1']` and shared across every scene that
+ * owns a `ReaderCharacter` (Peabody atrium, Personal Room, Shared Building).
  *
  * Everything here is self-contained (no code shared with any other project).
  */
 
-/** Real-world standing height (docs/CHARACTER_SPEC.md — 남 1.70 m). */
-export const READER_HEIGHT = 1.70;
+export type ReaderAvatar = 'male' | 'female';
+
+/** Real-world standing heights (docs/CHARACTER_SPEC.md — 남 1.70 m · 여 1.62 m). */
+export const READER_HEIGHTS: Record<ReaderAvatar, number> = { male: 1.70, female: 1.62 };
+
+/** Backwards-compatible default standing height (male). */
+export const READER_HEIGHT = READER_HEIGHTS.male;
+
+/** localStorage key holding the chosen reader (`"male"` | `"female"`). */
+export const AVATAR_STORAGE_KEY = 'reading_atlas_avatar_v1';
+
+const MODEL_URLS: Record<ReaderAvatar, string> = {
+  male: `${import.meta.env.BASE_URL}models/reader_male.glb`,
+  female: `${import.meta.env.BASE_URL}models/reader_female.glb`
+};
+
+function normalizeAvatar(value: unknown): ReaderAvatar {
+  return value === 'female' ? 'female' : 'male';
+}
+
+let activeAvatar: ReaderAvatar | null = null;
+
+/** Read the persisted avatar (falls back to `male` when storage is blocked). */
+export function getReaderAvatar(): ReaderAvatar {
+  if (activeAvatar) return activeAvatar;
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(AVATAR_STORAGE_KEY);
+  } catch {
+    raw = null;
+  }
+  let value: unknown = raw;
+  if (raw && (raw.startsWith('"') || raw.startsWith('{'))) {
+    try {
+      const parsed = JSON.parse(raw) as string | { avatar?: string };
+      value = typeof parsed === 'string' ? parsed : parsed?.avatar;
+    } catch {
+      value = raw;
+    }
+  }
+  activeAvatar = normalizeAvatar(value);
+  return activeAvatar;
+}
+
+/** Persist the chosen avatar; every live ReaderCharacter picks it up on its next frame. */
+export function setReaderAvatar(avatar: ReaderAvatar): ReaderAvatar {
+  const next = normalizeAvatar(avatar);
+  activeAvatar = next;
+  try {
+    window.localStorage.setItem(AVATAR_STORAGE_KEY, next);
+  } catch {
+    /* storage blocked — keep the in-memory choice for this session */
+  }
+  return next;
+}
 
 /**
  * World placement (metres, scene space). The hero reading table at x = −1.55,
@@ -32,8 +91,6 @@ export const READER_PLACEMENT = { x: -0.62, y: 0, z: 2.62, yaw: -0.34 } as const
 
 /** The accepted Tripo export follows glTF's convention: the figure faces +Z. */
 const MODEL_FORWARD_CORRECTION = 0;
-
-const MODEL_URL = `${import.meta.env.BASE_URL}models/reader_male.glb`;
 
 /* ------------------------------------------------------------------ */
 /* Idle motion — tiny so he reads as quietly alive, never robotic.    */
@@ -54,7 +111,8 @@ const ENV_INTENSITY: Record<ThemeMode, number> = { day: 0.55, dusk: 1.35 };
  * High-level pose states from docs/CHARACTER_SPEC.md §4. When a rigged GLB
  * with an AnimationMixer is attached later (`attachAnimationMixer`), each state
  * crossfades to the matching clip name; until then the procedural idle / walk /
- * sit approximation below drives the static mesh.
+ * sit approximation below drives the rigged mesh (all 65 `mixamorig:*` bones
+ * stay live so future clips drive them without re-rigging).
  */
 export type ReaderPoseState = 'idle' | 'walk' | 'sit' | 'read' | 'wave' | 'nod';
 const STATE_CLIP_NAMES: Record<ReaderPoseState, string[]> = {
@@ -80,6 +138,13 @@ export interface ReaderMetrics {
   loaded: boolean;
   error: string | null;
   url: string;
+  /** Which v4 GLB is currently loaded. */
+  avatar: ReaderAvatar;
+  /** `mixamorig:*` bones found in the loaded skin (65 on both v4 GLBs). */
+  bones: number;
+  /** Total joints in the skeleton (male 66 incl. `neutral_bone`, female 65). */
+  skinJoints: number;
+  skinned: boolean;
   triangles: number;
   vertices: number;
   drawCalls: number;
@@ -87,12 +152,27 @@ export interface ReaderMetrics {
   castShadow: boolean;
   receiveShadow: boolean;
   textures: Array<{ name: string; width: number; height: number }>;
-  /** Measured world-space height at rest (should be 1.700 m). */
+  /** Rest-pose normalized height (male 1.700 m · female 1.620 m). */
   heightM: number;
   /** World-space AABB at rest, before any breathing/sway. */
   boundsMin: [number, number, number];
   boundsMax: [number, number, number];
   placement: { x: number; y: number; z: number; yaw: number };
+}
+
+interface PreparedModel {
+  model: THREE.Object3D;
+  meshes: THREE.Mesh[];
+  materials: THREE.MeshStandardMaterial[];
+  triangles: number;
+  vertices: number;
+  drawCalls: number;
+  bones: number;
+  skinJoints: number;
+  skinned: boolean;
+  textures: Array<{ name: string; width: number; height: number }>;
+  /** Rest-pose height after normalization (exact target, independent of breathing). */
+  heightM: number;
 }
 
 export class ReaderCharacter {
@@ -109,6 +189,13 @@ export class ReaderCharacter {
   private materials: THREE.MeshStandardMaterial[] = [];
   private baseYaw: number = READER_PLACEMENT.yaw + MODEL_FORWARD_CORRECTION;
   private theme: ThemeMode = 'day';
+  private qualityHigh = true;
+
+  /* ---- v4 rigged avatar state ---- */
+  private avatar: ReaderAvatar = getReaderAvatar();
+  private modelHeight: number = READER_HEIGHTS[this.avatar];
+  private loadSeq = 0;
+  private pending: { avatar: ReaderAvatar; promise: Promise<boolean> } | null = null;
 
   /* ---- Phase 2 gameplay hooks (Milestone 1: walk · sit · read) ---- */
   /** Live facing yaw driven by the explore controller (external facing). */
@@ -129,7 +216,11 @@ export class ReaderCharacter {
   private metrics: ReaderMetrics = {
     loaded: false,
     error: null,
-    url: MODEL_URL,
+    url: MODEL_URLS[this.avatar],
+    avatar: this.avatar,
+    bones: 0,
+    skinJoints: 0,
+    skinned: false,
     triangles: 0,
     vertices: 0,
     drawCalls: 0,
@@ -157,6 +248,11 @@ export class ReaderCharacter {
     return this.metrics.loaded;
   }
 
+  /** The avatar currently requested / loaded. */
+  getAvatar(): ReaderAvatar {
+    return this.avatar;
+  }
+
   getMetrics(): ReaderMetrics {
     // Shadow flags are owned by the scene quality tier — report them live.
     const cast = this.shadowMeshes.length > 0 && this.shadowMeshes.every((m) => m.castShadow);
@@ -170,103 +266,90 @@ export class ReaderCharacter {
   }
 
   /**
-   * Fetch + normalize the GLB: scale to exactly 1.70 m, drop the soles onto
-   * y = 0.000, centre the bounding box on the root so yaw/micro-sway rotate
-   * about his own axis. Never throws — failures are recorded in `metrics.error`
-   * and the scene keeps rendering without the character.
+   * Fetch + normalize the active avatar GLB: scale to the variant's real height
+   * (male 1.70 m · female 1.62 m), drop the soles onto y = 0.000, centre the
+   * bounding box on the root so yaw/micro-sway rotate about the figure's own
+   * axis. Never throws — failures are recorded in `metrics.error` and the
+   * scene keeps rendering without the character.
    */
   async load(): Promise<boolean> {
+    return this.loadAvatar(this.avatar);
+  }
+
+  /**
+   * Switch to the other v4 reader. With `persist` the choice is written to
+   * `localStorage['reading_atlas_avatar_v1']` so every other scene follows.
+   * The old model stays on screen until the new GLB is ready, then swaps in
+   * place without touching placement, pose or gameplay state.
+   */
+  async setAvatar(avatar: ReaderAvatar, persist = false): Promise<boolean> {
+    const next = normalizeAvatar(avatar);
+    if (persist) setReaderAvatar(next);
+    if (next === this.avatar && this.metrics.loaded && this.metrics.avatar === next && !this.metrics.error) {
+      return true;
+    }
+    this.avatar = next;
+    return this.loadAvatar(next);
+  }
+
+  private loadAvatar(avatar: ReaderAvatar): Promise<boolean> {
+    if (this.pending && this.pending.avatar === avatar) return this.pending.promise;
+    const seq = ++this.loadSeq;
+    const promise = this.performLoad(avatar, seq);
+    this.pending = { avatar, promise };
+    void promise.finally(() => {
+      if (this.pending?.promise === promise) this.pending = null;
+    });
+    return promise;
+  }
+
+  private async performLoad(avatar: ReaderAvatar, seq: number): Promise<boolean> {
     try {
-      const gltf = await new GLTFLoader().loadAsync(MODEL_URL);
-      const model = gltf.scene;
+      const gltf = await new GLTFLoader().loadAsync(MODEL_URLS[avatar]);
+      if (seq !== this.loadSeq) return false;
 
-      // 1. Normalize scale + ground the feet (raw GLB is 0 … 0.9996 m tall).
-      model.updateMatrixWorld(true);
-      const rawBox = new THREE.Box3().setFromObject(model);
-      const rawSize = rawBox.getSize(new THREE.Vector3());
-      const scale = READER_HEIGHT / rawSize.y;
-      model.scale.setScalar(scale);
-      model.updateMatrixWorld(true);
+      const prepared = this.prepareModel(gltf.scene, avatar);
+      if (seq !== this.loadSeq) {
+        this.disposeModel(prepared.model);
+        return false;
+      }
 
-      const scaledBox = new THREE.Box3().setFromObject(model);
-      const center = scaledBox.getCenter(new THREE.Vector3());
-      model.position.x -= center.x;
-      model.position.z -= center.z;
-      model.position.y -= scaledBox.min.y; // soles flush with y = 0.000
-      model.updateMatrixWorld(true);
+      // Swap the new rig in place: drop the old model (and its GPU resources).
+      const previous = this.model;
+      if (previous) {
+        this.breath.remove(previous);
+        this.disposeModel(previous);
+      }
+      this.materials = prepared.materials;
+      this.shadowMeshes.length = 0;
+      this.shadowMeshes.push(...prepared.meshes);
+      this.breath.add(prepared.model);
+      this.model = prepared.model;
+      this.modelHeight = READER_HEIGHTS[avatar];
 
-      // 2. Materials + shadow flags.
-      let triangles = 0;
-      let vertices = 0;
-      let drawCalls = 0;
-      const seenTextures = new Map<string, THREE.Texture>();
-      const aniso = Math.min(8, this.maxAniso);
-
-      model.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        drawCalls++;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        mesh.frustumCulled = true;
-        this.shadowMeshes.push(mesh);
-
-        const geo = mesh.geometry as THREE.BufferGeometry;
-        const pos = geo.getAttribute('position');
-        vertices += pos ? pos.count : 0;
-        triangles += geo.index ? geo.index.count / 3 : pos ? pos.count / 3 : 0;
-
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const m of mats) {
-          const std = m as THREE.MeshStandardMaterial;
-          if (!std.isMeshStandardMaterial) continue;
-          // Keep the baked PBR maps honest: matte wool / skin, only the brass
-          // spectacle rim and leather pick up a small metallic response.
-          std.envMapIntensity = ENV_INTENSITY[this.theme];
-          std.normalScale.set(0.9, 0.9);
-          std.roughness = 1.0; // multiplied by the roughness map's G channel
-          std.metalness = 0.9; // multiplied by the metalness map's B channel
-          std.shadowSide = THREE.FrontSide;
-          std.needsUpdate = true;
-          this.materials.push(std);
-          for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.aoMap]) {
-            if (!tex) continue;
-            tex.anisotropy = aniso;
-            tex.needsUpdate = true;
-            if (!seenTextures.has(tex.uuid)) seenTextures.set(tex.uuid, tex);
-          }
-        }
-      });
-
-      this.breath.add(model);
-      this.model = model;
-
-      // 3. Measure the placed, resting character in world space.
+      // Measure the placed, resting character in world space.
       this.group.updateMatrixWorld(true);
       const worldBox = new THREE.Box3().setFromObject(this.sway);
       const wmin = worldBox.min;
       const wmax = worldBox.max;
 
-      const textures: Array<{ name: string; width: number; height: number }> = [];
-      let ti = 0;
-      seenTextures.forEach((tex) => {
-        const img = tex.image as { width?: number; height?: number } | undefined;
-        textures.push({ name: tex.name || `texture-${ti}`, width: img?.width ?? 0, height: img?.height ?? 0 });
-        ti++;
-      });
-
       this.metrics = {
         loaded: true,
         error: null,
-        url: MODEL_URL,
-        triangles: Math.round(triangles),
-        vertices,
-        drawCalls,
-        materials: this.materials.length,
-        castShadow: this.shadowMeshes.length > 0 && this.shadowMeshes.every((m) => m.castShadow),
-        receiveShadow: this.shadowMeshes.length > 0 && this.shadowMeshes.every((m) => m.receiveShadow),
-        textures,
-        heightM: Number((wmax.y - wmin.y).toFixed(4)),
+        url: MODEL_URLS[avatar],
+        avatar,
+        bones: prepared.bones,
+        skinJoints: prepared.skinJoints,
+        skinned: prepared.skinned,
+        triangles: Math.round(prepared.triangles),
+        vertices: prepared.vertices,
+        drawCalls: prepared.drawCalls,
+        materials: prepared.materials.length,
+        castShadow: prepared.meshes.length > 0 && prepared.meshes.every((m) => m.castShadow),
+        receiveShadow: prepared.meshes.length > 0 && prepared.meshes.every((m) => m.receiveShadow),
+        textures: prepared.textures,
+        // Rest-pose normalized height (the live world AABB below includes breathing/sway).
+        heightM: prepared.heightM,
         boundsMin: [Number(wmin.x.toFixed(3)), Number(wmin.y.toFixed(4)), Number(wmin.z.toFixed(3))],
         boundsMax: [Number(wmax.x.toFixed(3)), Number(wmax.y.toFixed(4)), Number(wmax.z.toFixed(3))],
         placement: { ...READER_PLACEMENT }
@@ -276,6 +359,141 @@ export class ReaderCharacter {
       this.metrics.error = err instanceof Error ? err.message : String(err);
       return false;
     }
+  }
+
+  /** Scale/ground/materials/shadow flags for one GLB (pure — no scene mutation). */
+  private prepareModel(model: THREE.Object3D, avatar: ReaderAvatar): PreparedModel {
+    const targetHeight = READER_HEIGHTS[avatar];
+
+    // 1. Normalize scale + ground the feet (raw GLB is 0 … 0.98 m tall).
+    model.updateMatrixWorld(true);
+    const rawBox = new THREE.Box3().setFromObject(model);
+    const rawSize = rawBox.getSize(new THREE.Vector3());
+    const scale = targetHeight / (rawSize.y || targetHeight);
+    model.scale.setScalar(scale);
+    model.updateMatrixWorld(true);
+
+    const scaledBox = new THREE.Box3().setFromObject(model);
+    const center = scaledBox.getCenter(new THREE.Vector3());
+    model.position.x -= center.x;
+    model.position.z -= center.z;
+    model.position.y -= scaledBox.min.y; // soles flush with y = 0.000
+    model.updateMatrixWorld(true);
+    const heightM = Number((scaledBox.max.y - scaledBox.min.y).toFixed(4));
+
+    // 2. Materials, shadow flags, skinning stats, texture inventory.
+    let triangles = 0;
+    let vertices = 0;
+    let drawCalls = 0;
+    let bones = 0;
+    let skinJoints = 0;
+    let skinned = false;
+    const meshes: THREE.Mesh[] = [];
+    const materials: THREE.MeshStandardMaterial[] = [];
+    const seenTextures = new Map<string, THREE.Texture>();
+    const aniso = Math.min(8, this.maxAniso);
+
+    model.traverse((obj) => {
+      const skinnedMesh = obj as THREE.SkinnedMesh;
+      if (skinnedMesh.isSkinnedMesh && skinnedMesh.skeleton) {
+        skinned = true;
+        const skeletonBones = skinnedMesh.skeleton.bones;
+        skinJoints = Math.max(skinJoints, skeletonBones.length);
+        // GLTFLoader sanitises node names (`mixamorig:Hips` → `mixamorigHips`), so
+        // match either spelling when counting the Mixamo humanoid joints.
+        bones = Math.max(
+          bones,
+          skeletonBones.filter((b) => (b.name || '').startsWith('mixamorig')).length
+        );
+      }
+
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      drawCalls++;
+      mesh.castShadow = this.qualityHigh;
+      mesh.receiveShadow = this.qualityHigh;
+      mesh.frustumCulled = true;
+      meshes.push(mesh);
+
+      const geo = mesh.geometry as THREE.BufferGeometry;
+      const pos = geo.getAttribute('position');
+      vertices += pos ? pos.count : 0;
+      triangles += geo.index ? geo.index.count / 3 : pos ? pos.count / 3 : 0;
+
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (!std.isMeshStandardMaterial) continue;
+        // Keep the baked PBR maps honest: matte wool / skin, only the brass
+        // spectacle rim and leather pick up a small metallic response.
+        std.envMapIntensity = ENV_INTENSITY[this.theme];
+        std.normalScale.set(0.9, 0.9);
+        std.roughness = 1.0; // multiplied by the roughness map's G channel
+        std.metalness = 0.9; // multiplied by the metalness map's B channel
+        std.shadowSide = THREE.FrontSide;
+        std.needsUpdate = true;
+        materials.push(std);
+        for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.aoMap]) {
+          if (!tex) continue;
+          tex.anisotropy = aniso;
+          tex.needsUpdate = true;
+          if (!seenTextures.has(tex.uuid)) seenTextures.set(tex.uuid, tex);
+        }
+      }
+    });
+
+    const textures: Array<{ name: string; width: number; height: number }> = [];
+    let ti = 0;
+    seenTextures.forEach((tex) => {
+      const img = tex.image as { width?: number; height?: number } | undefined;
+      textures.push({ name: tex.name || `texture-${ti}`, width: img?.width ?? 0, height: img?.height ?? 0 });
+      ti++;
+    });
+
+    return {
+      model,
+      meshes,
+      materials,
+      triangles,
+      vertices,
+      drawCalls,
+      bones,
+      skinJoints,
+      skinned,
+      textures,
+      heightM
+    };
+  }
+
+  private disposeModel(root: THREE.Object3D): void {
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const geo = mesh.geometry as THREE.BufferGeometry | undefined;
+      geo?.dispose();
+      const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+      for (const m of mats) {
+        const std = m as THREE.MeshStandardMaterial;
+        for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.aoMap, std.emissiveMap]) {
+          tex?.dispose();
+        }
+        m.dispose();
+      }
+    });
+  }
+
+  /** Release the current GLB's GPU resources (called when a room scene is torn down). */
+  dispose(): void {
+    this.loadSeq++;
+    this.pending = null;
+    if (this.model) {
+      this.breath.remove(this.model);
+      this.disposeModel(this.model);
+      this.model = null;
+    }
+    this.materials = [];
+    this.shadowMeshes.length = 0;
+    this.metrics.loaded = false;
   }
 
   /** Live idle-motion values (for verification that the breathing/sway is running). */
@@ -301,7 +519,7 @@ export class ReaderCharacter {
 
   /** Height of the crown of the head in world space (used by the presence halo). */
   getHeadY(): number {
-    return this.group.position.y + this.sway.position.y + READER_HEIGHT + 0.06;
+    return this.group.position.y + this.sway.position.y + this.modelHeight + 0.06;
   }
 
   /* ------------------------------------------------------------------ */
@@ -338,7 +556,7 @@ export class ReaderCharacter {
     this.refreshPoseState();
   }
 
-  /** Optional AnimationMixer bridge for the rigged A-pose GLB (docs/CHARACTER_SPEC.md). */
+  /** Optional AnimationMixer bridge for the rigged GLB (docs/CHARACTER_SPEC.md). */
   attachAnimationMixer(mixer: THREE.AnimationMixer, clips: THREE.AnimationClip[]): void {
     this.animMixer = mixer;
     this.animActions.clear();
@@ -385,6 +603,10 @@ export class ReaderCharacter {
 
   /** Idle / walk / seated motion driven by the render loop's elapsed seconds. */
   update(dt: number, elapsed: number): void {
+    // Follow the shared avatar choice (overlay M/F toggle, other scenes, other tab via reload).
+    const desired = getReaderAvatar();
+    if (desired !== this.avatar) void this.setAvatar(desired);
+
     if (!this.model) return;
     if (this.animMixer) this.animMixer.update(dt);
 
@@ -412,7 +634,7 @@ export class ReaderCharacter {
     this.group.rotation.y = (this.externalFacing ? this.facingYaw : this.baseYaw) + gaze * Math.sin((Math.PI * 2 * elapsed) / GAZE_PERIOD_S);
 
     // Seated approximation for the static mesh: sink the figure so the hips meet the 0.45 m seat.
-    const sink = SEAT_SINK_M - (this.seatHeight - 0.45);
+    const sink = (SEAT_SINK_M - (this.seatHeight - 0.45)) * (this.modelHeight / READER_HEIGHT);
     this.group.position.y = -sink * this.seatBlend;
   }
 
@@ -422,6 +644,7 @@ export class ReaderCharacter {
   }
 
   setQuality(high: boolean): void {
+    this.qualityHigh = high;
     for (const mesh of this.shadowMeshes) {
       mesh.castShadow = high;
       mesh.receiveShadow = high;

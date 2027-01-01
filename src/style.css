@@ -432,6 +432,20 @@ body[data-theme='dusk'] .preset.is-active .preset__idx {
   pointer-events: auto;
 }
 
+.modes__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Tiny reader avatar switch (M · F) — quiet segmented control beside quality */
+.avatar-seg .seg__btn {
+  min-width: 26px;
+  justify-content: center;
+  padding: 6px 9px;
+  letter-spacing: 0.04em;
+}
+
 .seg {
   display: flex;
   background: var(--chrome-bg);
@@ -927,6 +941,20 @@ body[data-theme='dusk'] .preset.is-active .preset__idx {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+  }
+
+  .modes__meta {
+    gap: 6px;
+  }
+
+  .avatar-seg .seg__btn {
+    min-width: 24px;
+    padding: 8px 8px;
+  }
+
+  /* Keep theme · avatar · quality on one 390px row: drop the Kelvin suffix on phones */
+  .seg__unit {
+    display: none;
   }
 
   .seg__btn {
