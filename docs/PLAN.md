@@ -112,3 +112,20 @@
 상세 기능, 콘텐츠 상태값, 공간 권한, 데이터 모델 및 M5~M12 완료 기준은 [PRODUCT_SYSTEM_SPEC.md](PRODUCT_SYSTEM_SPEC.md)를 단일 기준 문서로 참조한다.
 
 **구현 상태 주의:** 위 항목은 제품 정책 및 개발 목표로 확정된 것이며, M5 이후 기능이 이미 구현되었다는 의미가 아니다.
+
+---
+
+## 7. 개인 도서관 공간 시스템 구현 현황 (`feature/personal-library-system`)
+
+- **브랜치**: `feature/personal-library-system` (로컬 MVP 저장 어댑터 `reading_atlas_spaces_v1` 기반, 기존 `reading_atlas_journal_v1` 분리 유지)
+- **구현 완료**:
+  - 공통 공간 데이터 모델(`LibrarySpace`, `FurniturePlacement`, `SpaceLayout`) 및 `SpaceStorageAdapter` 추상화
+  - `MY LIBRARY` 드로어: 독립형 개인 도서관(`standalone`) 및 공동 건물 내 개인 방(`room`) 생성·목록·입장·편집·삭제
+  - 개인 3D 실내 공간(`PersonalLibraryScene`) + 3종 작동 테마(`Classic Library`, `Modern Study`, `Cozy Reading Room`)
+  - 12종 가구 카탈로그(`책장`, `책상`, `독서 의자`, `일반 의자`, `소파`, `작은 테이블`, `스탠드 조명`, `바닥 조명`, `화분`, `카펫`, `액자`, `장식품`) 및 충돌/경계 검사·그리드 스냅·드래그/터치 이동·회전·크기 조정·삭제·저장/취소
+  - 공개 범위(`PRIVATE`, `VISITORS`, `PUBLIC`) 클라이언트 프로토타입 설정 및 서버 인증/허용 목록 검증 TODO 명시
+- **검증 결과**:
+  - `npm run build` (`tsc --noEmit && vite build`) 통과
+  - Playwright Headless Chrome E2E (`1280×720` 데스크톱 + `390×844` 모바일 터치): 피바디 `WALK`·`MY STUDY` 유지, 개인 도서관/개인 방 생성, 가구 배치·이동·회전·삭제·저장, 새로고침 복원, 공간별 독립 저장 확인 (`ALL_PERSONAL_LIBRARY_E2E_PASSED`, 콘솔/페이지 오류 0건)
+  - 실기기(모바일/데스크톱 실제 하드웨어) 테스트: 미실행
+

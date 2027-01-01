@@ -14,6 +14,13 @@ import { buildPeabodyAnchors } from './game/anchors';
 import { LocalPresenceBus, PresenceHalo, type GreetingKind } from './game/social';
 import { QUOTES } from './game/quotes';
 import * as journal from './game/journal';
+import type { LibrarySpace } from './library/LibrarySpace';
+import { LibrarySpaceManager } from './library/LibrarySpaceManager';
+import { FurnitureEditor } from './library/FurnitureEditor';
+import { canViewSpace } from './library/SpacePermissions';
+import { PersonalLibraryScene } from './scene/PersonalLibraryScene';
+import { LibraryManagerDrawer } from './ui/libraryManager';
+import { LibraryEditorUI } from './ui/libraryEditor';
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
@@ -91,6 +98,57 @@ atlasDrawer = new AtlasDrawer(uiRoot, drawers, {
   onEnterHall: () => applyPreset('entrance', false)
 });
 
+const spaceManager = new LibrarySpaceManager();
+let activePersonalScene: PersonalLibraryScene | null = null;
+let activePersonalEditor: FurnitureEditor | null = null;
+let activePersonalUi: LibraryEditorUI | null = null;
+
+function exitPersonalSpace(): void {
+  peabody.setExternalScene(null);
+  activePersonalUi?.dispose();
+  activePersonalScene?.dispose();
+  activePersonalUi = null;
+  activePersonalScene = null;
+  activePersonalEditor = null;
+  document.body.classList.remove('in-personal-library');
+  syncJoystick();
+}
+
+function enterPersonalSpace(space: LibrarySpace, editMode: boolean): void {
+  if (!canViewSpace(space, spaceManager.getOwnerId())) return;
+  if (explore.active) exitWalk(false);
+  drawers.close();
+  exitPersonalSpace();
+
+  const editor = new FurnitureEditor(spaceManager, space);
+  const sceneHost = new PersonalLibraryScene(canvas, space, editor);
+  sceneHost.setEditMode(editMode);
+
+  const hud = new LibraryEditorUI(uiRoot, spaceManager, editor, editMode, {
+    onExitToPeabody: () => exitPersonalSpace(),
+    onEditModeChange: (editing) => sceneHost.setEditMode(editing),
+    onSpaceMetaUpdated: (updated) => sceneHost.setSpaceMetadata(updated)
+  });
+
+  activePersonalEditor = editor;
+  activePersonalScene = sceneHost;
+  activePersonalUi = hud;
+
+  document.body.classList.add('in-personal-library');
+  joystick.setVisible(false);
+
+  peabody.setExternalScene({
+    scene: sceneHost.scene,
+    camera: sceneHost.camera,
+    onUpdate: (dt) => sceneHost.update(dt),
+    onResize: (w, h) => sceneHost.resize(w, h)
+  });
+}
+
+const libraryDrawer = new LibraryManagerDrawer(uiRoot, drawers, spaceManager, {
+  onEnterSpace: (space, editMode) => enterPersonalSpace(space, editMode)
+});
+
 drawers.register({
   id: 'dossier',
   open: () => overlay.setDossierOpen(true),
@@ -100,6 +158,7 @@ drawers.register({
 drawers.register(bookReader);
 drawers.register(journalDrawer);
 drawers.register(atlasDrawer);
+drawers.register(libraryDrawer);
 
 drawers.subscribe((id) => {
   overlay.setActiveDrawer(id);
@@ -317,6 +376,12 @@ interface DebugApi {
   presenceState: () => { bar: ReturnType<PresenceBar['getState']>; halo: { burst: string | null; quiet: boolean } };
   soundState: () => { enabled: boolean; ctx: string };
   toggleSound: () => Promise<boolean>;
+  personalLibrary: {
+    listSpaces: () => LibrarySpace[];
+    activeSpace: () => LibrarySpace | null;
+    editorSnapshot: () => ReturnType<FurnitureEditor['getSnapshot']> | null;
+    exit: () => void;
+  };
   isTouch: boolean;
 }
 
@@ -411,6 +476,12 @@ const api: DebugApi = {
   presenceState: () => ({ bar: presenceBar.getState(), halo: presenceHalo.state }),
   soundState: () => ({ enabled: audio.isEnabled, ctx: audio.contextState }),
   toggleSound: () => handleSound().then(() => audio.isEnabled),
+  personalLibrary: {
+    listSpaces: () => spaceManager.listSpaces(),
+    activeSpace: () => activePersonalEditor?.getSpace() ?? null,
+    editorSnapshot: () => activePersonalEditor?.getSnapshot() ?? null,
+    exit: () => exitPersonalSpace()
+  },
   isTouch
 };
 

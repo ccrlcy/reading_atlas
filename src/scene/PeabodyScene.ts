@@ -205,6 +205,7 @@ export class PeabodyScene {
     this.renderer.setSize(w, h, false);
     this.cameraRig.setViewport(w / h);
     this.postfx.setSize(w, h, dpr);
+    this.externalScene?.onResize?.(w, h);
     const rt = this.reflection.reflector.getRenderTarget();
     const rw = 768;
     rt.setSize(rw, Math.max(256, Math.round(rw / (w / h))));
@@ -252,8 +253,42 @@ export class PeabodyScene {
     this.sconceHalos.uniforms.uPointScale.value = scale;
   }
 
+  private externalScene: {
+    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+    onUpdate?: (dt: number, elapsed: number) => void;
+    onResize?: (w: number, h: number) => void;
+  } | null = null;
+
+  setExternalScene(
+    ext: {
+      scene: THREE.Scene;
+      camera: THREE.PerspectiveCamera;
+      onUpdate?: (dt: number, elapsed: number) => void;
+      onResize?: (w: number, h: number) => void;
+    } | null
+  ): void {
+    this.externalScene = ext;
+    this.cameraRig.controls.enabled = !ext;
+    if (ext) {
+      const w = this.canvas.clientWidth || window.innerWidth;
+      const h = this.canvas.clientHeight || window.innerHeight;
+      ext.onResize?.(w, h);
+    } else {
+      this.resize();
+    }
+  }
+
   private renderOnce(dt: number): void {
     this.elapsed += dt;
+    if (this.externalScene) {
+      this.externalScene.onUpdate?.(dt, this.elapsed);
+      this.renderer.info.reset();
+      this.renderer.render(this.externalScene.scene, this.externalScene.camera);
+      this.frames++;
+      this.callbacks.onFrame?.(this.frames);
+      return;
+    }
     this.callbacks.onUpdate?.(dt, this.elapsed);
     this.godrays.uniforms.uTime.value = this.elapsed;
     this.dust.uniforms.uTime.value = this.elapsed;
