@@ -10,6 +10,12 @@
  *   GET    /api/share/:slug           → public read-only room (no owner fields)
  *   GET    /api/journal               → owner's reading journal backup
  *   PUT    /api/journal               → upsert reading journal backup (≤ 256 KB)
+ *   GET    /api/creations             → owner's creations (optional ?kind= filter, sourceCount)
+ *   POST   /api/creations             → create creation + v1 snapshot + optional sources[] (≤ 64 KB)
+ *   GET    /api/creations/:id         → owner-verified detail including sources[]
+ *   PUT    /api/creations/:id         → owner-verified update (version bump on title/body change)
+ *   DELETE /api/creations/:id         → owner-verified delete (cascades versions & sources)
+ *   GET    /api/creations/:id/versions → owner-verified version history (newest first)
  *
  * Owner identity is an anonymous device token (`X-Owner-Token`, ≥ 16 chars) that the
  * client generates once (crypto.randomUUID). Only its SHA-256 hex digest is stored;
@@ -56,6 +62,10 @@ export interface Env {
 
 export const MAX_SPACE_BYTES = 128 * 1024;
 export const MAX_JOURNAL_BYTES = 256 * 1024;
+export const MAX_CREATION_BYTES = 64 * 1024;
+export const MAX_CREATION_TITLE = 200;
+export const MAX_CREATION_BODY = 60000;
+export const MAX_CREATION_SOURCES = 24;
 export const OWNER_TOKEN_MIN = 16;
 export const OWNER_TOKEN_MAX = 256;
 export const SHARE_SLUG_LENGTH = 8;
@@ -63,6 +73,10 @@ const MAX_PLACEMENTS = 64;
 
 const SPACE_ID_RE = /^[a-zA-Z0-9_-]{1,48}$/;
 const SHARE_SLUG_RE = /^[A-Za-z0-9]{8}$/;
+const CREATION_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+
+const CREATION_KINDS = new Set(['quote', 'margin_note', 'impression', 'review', 'essay', 'recommendation']);
+const CREATION_STATUSES = new Set(['draft', 'saved']);
 
 const SPACE_TYPES = new Set(['standalone', 'room']);
 const THEME_IDS = new Set(['classic-library', 'modern-study', 'cozy-reading-room']);
@@ -127,6 +141,24 @@ function isValidOwnerToken(raw: string): boolean {
 function cleanText(value: unknown, max: number): string {
   if (typeof value !== 'string') return '';
   return value.replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, max);
+}
+
+/** Multi-line text cleaner: keeps newlines/tabs, strips other control chars and angle brackets. */
+function cleanBody(value: unknown, max: number): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f<>]/g, '')
+    .trim()
+    .slice(0, max);
+}
+
+function randomHexId(prefix: string, bytes = 10): string {
+  const buf = new Uint8Array(bytes);
+  crypto.getRandomValues(buf);
+  let out = prefix;
+  for (let i = 0; i < buf.length; i++) out += buf[i].toString(16).padStart(2, '0');
+  return out;
 }
 
 function finiteNumber(value: unknown, fallback: number, min: number, max: number): number {
@@ -527,6 +559,395 @@ async function putJournal(request: Request, db: D1Database, owner: OwnerContext)
 }
 
 /* ------------------------------------------------------------------ */
+/* Creator Studio — creations, versions, sources (PR #13 · M8 Ph.1)    */
+/* ------------------------------------------------------------------ */
+
+interface CreationRow {
+  id: string;
+  owner_hash?: string;
+  kind: string;
+  title: string;
+  body: string;
+  status: string;
+  current_version: number;
+  created_at: string;
+  updated_at: string;
+  source_count?: number;
+}
+
+interface CreationSummaryRow {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  status: string;
+  current_version: number;
+  created_at: string;
+  updated_at: string;
+  source_count: number | null;
+}
+
+interface CreationVersionRow {
+  id: string;
+  version_number: number;
+  title: string;
+  body: string;
+  created_at: string;
+}
+
+interface CreationSourceRow {
+  id: string;
+  book_id: string | null;
+  quote_id: string | null;
+  author_name: string | null;
+  book_title: string | null;
+  excerpt: string | null;
+  created_at: string;
+}
+
+interface CleanCreationSource {
+  id: string;
+  bookId: string | null;
+  quoteId: string | null;
+  authorName: string | null;
+  bookTitle: string | null;
+  excerpt: string | null;
+  createdAt: string;
+}
+
+function cleanNullable(value: unknown, max: number): string | null {
+  const text = cleanText(value, max);
+  return text ? text : null;
+}
+
+function sanitizeCreationSources(raw: unknown, now: string): CleanCreationSource[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CleanCreationSource[] = [];
+  const seenIds = new Set<string>();
+  for (const item of raw.slice(0, MAX_CREATION_SOURCES)) {
+    const r = asRecord(item);
+    if (!r) continue;
+    let id = typeof r.id === 'string' && CREATION_ID_RE.test(r.id) ? r.id : '';
+    if (!id || seenIds.has(id)) id = randomHexId('src_', 8);
+    while (seenIds.has(id)) id = randomHexId('src_', 8);
+    seenIds.add(id);
+    const excerpt = cleanBody(r.excerpt, 1000);
+    out.push({
+      id,
+      bookId: cleanNullable(r.bookId, 64),
+      quoteId: cleanNullable(r.quoteId, 64),
+      authorName: cleanNullable(r.authorName, 120),
+      bookTitle: cleanNullable(r.bookTitle, 120),
+      excerpt: excerpt ? excerpt : null,
+      createdAt: isoOr(r.createdAt, now)
+    });
+  }
+  return out;
+}
+
+function creationSourceJson(row: CreationSourceRow): Record<string, unknown> {
+  return {
+    id: row.id,
+    bookId: row.book_id ?? null,
+    quoteId: row.quote_id ?? null,
+    authorName: row.author_name ?? null,
+    bookTitle: row.book_title ?? null,
+    excerpt: row.excerpt ?? null,
+    createdAt: row.created_at
+  };
+}
+
+function creationVersionJson(row: CreationVersionRow): Record<string, unknown> {
+  return {
+    id: row.id,
+    versionNumber: row.version_number,
+    title: row.title,
+    body: row.body,
+    createdAt: row.created_at
+  };
+}
+
+function creationDetailJson(row: CreationRow, sources: CreationSourceRow[]): Record<string, unknown> {
+  /* owner_hash is deliberately never serialised. */
+  return {
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    body: row.body,
+    status: row.status,
+    currentVersion: row.current_version,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    sources: sources.map(creationSourceJson)
+  };
+}
+
+async function loadCreationSources(db: D1Database, creationId: string): Promise<CreationSourceRow[]> {
+  const { results } = await db
+    .prepare(
+      'SELECT id, book_id, quote_id, author_name, book_title, excerpt, created_at FROM creation_sources WHERE creation_id = ? ORDER BY created_at ASC'
+    )
+    .bind(creationId)
+    .all<CreationSourceRow>();
+  return results;
+}
+
+async function insertCreationSource(db: D1Database, creationId: string, source: CleanCreationSource): Promise<void> {
+  await db
+    .prepare(
+      'INSERT INTO creation_sources (id, creation_id, book_id, quote_id, author_name, book_title, excerpt, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    )
+    .bind(
+      source.id,
+      creationId,
+      source.bookId,
+      source.quoteId,
+      source.authorName,
+      source.bookTitle,
+      source.excerpt,
+      source.createdAt
+    )
+    .run();
+}
+
+async function listCreations(db: D1Database, owner: OwnerContext, url: URL): Promise<Response> {
+  const kindParam = url.searchParams.get('kind');
+  let rows: CreationSummaryRow[];
+  if (kindParam !== null && kindParam !== '') {
+    if (!CREATION_KINDS.has(kindParam)) return fail(400, 'invalid_kind');
+    const res = await db
+      .prepare(
+        'SELECT c.id, c.kind, c.title, c.body, c.status, c.current_version, c.created_at, c.updated_at, (SELECT COUNT(*) FROM creation_sources s WHERE s.creation_id = c.id) AS source_count FROM creations c WHERE c.owner_hash = ? AND c.kind = ? ORDER BY c.updated_at DESC'
+      )
+      .bind(owner.ownerHash, kindParam)
+      .all<CreationSummaryRow>();
+    rows = res.results;
+  } else {
+    const res = await db
+      .prepare(
+        'SELECT c.id, c.kind, c.title, c.body, c.status, c.current_version, c.created_at, c.updated_at, (SELECT COUNT(*) FROM creation_sources s WHERE s.creation_id = c.id) AS source_count FROM creations c WHERE c.owner_hash = ? ORDER BY c.updated_at DESC'
+      )
+      .bind(owner.ownerHash)
+      .all<CreationSummaryRow>();
+    rows = res.results;
+  }
+  const creations = rows.map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    excerpt: row.body.length > 180 ? `${row.body.slice(0, 180)}…` : row.body,
+    status: row.status,
+    currentVersion: row.current_version,
+    sourceCount: Number(row.source_count ?? 0),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  }));
+  return jsonResponse({ ok: true, creations });
+}
+
+async function getCreation(db: D1Database, owner: OwnerContext, id: string): Promise<Response> {
+  const row = await db
+    .prepare(
+      'SELECT id, owner_hash, kind, title, body, status, current_version, created_at, updated_at FROM creations WHERE id = ?'
+    )
+    .bind(id)
+    .first<CreationRow>();
+  if (!row) return fail(404, 'not_found');
+  if (row.owner_hash !== owner.ownerHash) return fail(403, 'forbidden');
+  const sources = await loadCreationSources(db, id);
+  return jsonResponse({ ok: true, creation: creationDetailJson(row, sources) });
+}
+
+async function createCreation(request: Request, db: D1Database, owner: OwnerContext): Promise<Response> {
+  const body = await readJsonBody(request, MAX_CREATION_BYTES);
+  if (!body.ok) return body.response;
+  const root = asRecord(body.value);
+  if (!root) return fail(400, 'invalid_creation');
+
+  let id: string;
+  if (root.id !== undefined && root.id !== null && root.id !== '') {
+    if (typeof root.id !== 'string' || !CREATION_ID_RE.test(root.id)) return fail(400, 'invalid_id');
+    id = root.id;
+  } else {
+    id = randomHexId('cr_', 10);
+  }
+
+  if (typeof root.kind !== 'string' || !CREATION_KINDS.has(root.kind)) return fail(400, 'invalid_kind');
+  const kind = root.kind;
+
+  if (typeof root.title !== 'string') return fail(400, 'invalid_title');
+  const rawTitle = root.title.replace(/[\u0000-\u001f\u007f<>]/g, '').trim();
+  if (!rawTitle) return fail(400, 'invalid_title');
+  if (rawTitle.length > MAX_CREATION_TITLE) return fail(400, 'title_too_long', { maxChars: MAX_CREATION_TITLE });
+  const title = rawTitle;
+
+  if (root.body !== undefined && root.body !== null && typeof root.body !== 'string') return fail(400, 'invalid_body');
+  const rawBody = typeof root.body === 'string' ? root.body.replace(/\r\n?/g, '\n').trim() : '';
+  if (rawBody.length > MAX_CREATION_BODY) return fail(400, 'body_too_long', { maxChars: MAX_CREATION_BODY });
+  const text = cleanBody(rawBody, MAX_CREATION_BODY);
+
+  let status = 'draft';
+  if (root.status !== undefined && root.status !== null) {
+    if (typeof root.status !== 'string' || !CREATION_STATUSES.has(root.status)) return fail(400, 'invalid_status');
+    status = root.status;
+  }
+  if (root.sources !== undefined && root.sources !== null && !Array.isArray(root.sources)) {
+    return fail(400, 'invalid_sources');
+  }
+
+  const now = new Date().toISOString();
+  const createdAt = isoOr(root.createdAt, now);
+  const updatedAt = isoOr(root.updatedAt, now);
+  const sources = sanitizeCreationSources(root.sources, now);
+
+  const existing = await db.prepare('SELECT owner_hash FROM creations WHERE id = ?').bind(id).first<{ owner_hash: string }>();
+  if (existing) {
+    if (existing.owner_hash !== owner.ownerHash) return fail(403, 'forbidden');
+    return fail(409, 'creation_exists');
+  }
+
+  await db
+    .prepare(
+      'INSERT INTO creations (id, owner_hash, kind, title, body, status, current_version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )
+    .bind(id, owner.ownerHash, kind, title, text, status, 1, createdAt, updatedAt)
+    .run();
+  await db
+    .prepare('INSERT INTO creation_versions (id, creation_id, version_number, title, body, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(randomHexId('v_', 8), id, 1, title, text, createdAt)
+    .run();
+  for (const source of sources) {
+    await insertCreationSource(db, id, source);
+  }
+
+  const row: CreationRow = {
+    id,
+    kind,
+    title,
+    body: text,
+    status,
+    current_version: 1,
+    created_at: createdAt,
+    updated_at: updatedAt
+  };
+  const storedSources = await loadCreationSources(db, id);
+  return jsonResponse({ ok: true, creation: creationDetailJson(row, storedSources) }, 201);
+}
+
+async function updateCreation(request: Request, db: D1Database, owner: OwnerContext, id: string): Promise<Response> {
+  const body = await readJsonBody(request, MAX_CREATION_BYTES);
+  if (!body.ok) return body.response;
+  const root = asRecord(body.value);
+  if (!root) return fail(400, 'invalid_creation');
+
+  const existing = await db
+    .prepare(
+      'SELECT id, owner_hash, kind, title, body, status, current_version, created_at, updated_at FROM creations WHERE id = ?'
+    )
+    .bind(id)
+    .first<CreationRow>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== owner.ownerHash) return fail(403, 'forbidden');
+
+  let kind = existing.kind;
+  if (root.kind !== undefined && root.kind !== null) {
+    if (typeof root.kind !== 'string' || !CREATION_KINDS.has(root.kind)) return fail(400, 'invalid_kind');
+    kind = root.kind;
+  }
+
+  let title = existing.title;
+  if (root.title !== undefined && root.title !== null) {
+    if (typeof root.title !== 'string') return fail(400, 'invalid_title');
+    const rawTitle = root.title.replace(/[\u0000-\u001f\u007f<>]/g, '').trim();
+    if (!rawTitle) return fail(400, 'invalid_title');
+    if (rawTitle.length > MAX_CREATION_TITLE) return fail(400, 'title_too_long', { maxChars: MAX_CREATION_TITLE });
+    title = rawTitle;
+  }
+
+  let text = existing.body;
+  if (root.body !== undefined && root.body !== null) {
+    if (typeof root.body !== 'string') return fail(400, 'invalid_body');
+    const rawBody = root.body.replace(/\r\n?/g, '\n').trim();
+    if (rawBody.length > MAX_CREATION_BODY) return fail(400, 'body_too_long', { maxChars: MAX_CREATION_BODY });
+    text = cleanBody(rawBody, MAX_CREATION_BODY);
+  }
+
+  let status = existing.status;
+  if (root.status !== undefined && root.status !== null) {
+    if (typeof root.status !== 'string' || !CREATION_STATUSES.has(root.status)) return fail(400, 'invalid_status');
+    status = root.status;
+  }
+  if (root.sources !== undefined && root.sources !== null && !Array.isArray(root.sources)) {
+    return fail(400, 'invalid_sources');
+  }
+
+  const now = new Date().toISOString();
+  const versioned = title !== existing.title || text !== existing.body;
+  const nextVersion = versioned ? existing.current_version + 1 : existing.current_version;
+
+  await db
+    .prepare('UPDATE creations SET kind = ?, title = ?, body = ?, status = ?, current_version = ?, updated_at = ? WHERE id = ?')
+    .bind(kind, title, text, status, nextVersion, now, id)
+    .run();
+  if (versioned) {
+    await db
+      .prepare('INSERT INTO creation_versions (id, creation_id, version_number, title, body, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(randomHexId('v_', 8), id, nextVersion, title, text, now)
+      .run();
+  }
+
+  /* sources[] is replaced only when the request carries the field. */
+  if (root.sources !== undefined && root.sources !== null) {
+    await db.prepare('DELETE FROM creation_sources WHERE creation_id = ?').bind(id).run();
+    const sources = sanitizeCreationSources(root.sources, now);
+    for (const source of sources) {
+      await insertCreationSource(db, id, source);
+    }
+  }
+
+  const storedSources = await loadCreationSources(db, id);
+  const row: CreationRow = {
+    id,
+    kind,
+    title,
+    body: text,
+    status,
+    current_version: nextVersion,
+    created_at: existing.created_at,
+    updated_at: now
+  };
+  return jsonResponse({ ok: true, versioned, creation: creationDetailJson(row, storedSources) });
+}
+
+async function deleteCreation(db: D1Database, owner: OwnerContext, id: string): Promise<Response> {
+  const existing = await db.prepare('SELECT owner_hash FROM creations WHERE id = ?').bind(id).first<{ owner_hash: string }>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== owner.ownerHash) return fail(403, 'forbidden');
+  const versions = await db.prepare('DELETE FROM creation_versions WHERE creation_id = ?').bind(id).run();
+  const sources = await db.prepare('DELETE FROM creation_sources WHERE creation_id = ?').bind(id).run();
+  await db.prepare('DELETE FROM creations WHERE id = ?').bind(id).run();
+  return jsonResponse({
+    ok: true,
+    deleted: id,
+    versionsDeleted: versions.meta?.changes ?? 0,
+    sourcesDeleted: sources.meta?.changes ?? 0
+  });
+}
+
+async function listCreationVersions(db: D1Database, owner: OwnerContext, id: string): Promise<Response> {
+  const existing = await db.prepare('SELECT owner_hash FROM creations WHERE id = ?').bind(id).first<{ owner_hash: string }>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== owner.ownerHash) return fail(403, 'forbidden');
+  const { results } = await db
+    .prepare(
+      'SELECT id, version_number, title, body, created_at FROM creation_versions WHERE creation_id = ? ORDER BY version_number DESC'
+    )
+    .bind(id)
+    .all<CreationVersionRow>();
+  return jsonResponse({ ok: true, versions: results.map(creationVersionJson) });
+}
+
+/* ------------------------------------------------------------------ */
 /* Router                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -580,6 +1001,31 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
   if (segments.length === 2 && segments[0] === 'api' && segments[1] === 'journal') {
     if (method === 'GET') return getJournal(db, owner);
     if (method === 'PUT') return putJournal(request, db, owner);
+    return fail(405, 'method_not_allowed');
+  }
+
+  /* /api/creations */
+  if (segments.length === 2 && segments[0] === 'api' && segments[1] === 'creations') {
+    if (method === 'GET') return listCreations(db, owner, url);
+    if (method === 'POST') return createCreation(request, db, owner);
+    return fail(405, 'method_not_allowed');
+  }
+
+  /* /api/creations/:id/versions */
+  if (segments.length === 4 && segments[0] === 'api' && segments[1] === 'creations' && segments[3] === 'versions') {
+    const id = decodeURIComponent(segments[2]);
+    if (!CREATION_ID_RE.test(id)) return fail(400, 'invalid_id');
+    if (method !== 'GET') return fail(405, 'method_not_allowed');
+    return listCreationVersions(db, owner, id);
+  }
+
+  /* /api/creations/:id */
+  if (segments.length === 3 && segments[0] === 'api' && segments[1] === 'creations') {
+    const id = decodeURIComponent(segments[2]);
+    if (!CREATION_ID_RE.test(id)) return fail(400, 'invalid_id');
+    if (method === 'GET') return getCreation(db, owner, id);
+    if (method === 'PUT') return updateCreation(request, db, owner, id);
+    if (method === 'DELETE') return deleteCreation(db, owner, id);
     return fail(405, 'method_not_allowed');
   }
 

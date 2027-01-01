@@ -28,6 +28,7 @@ import {
   type SpaceVisibility
 } from '../library/LibrarySpace';
 import { sanitizeSpaceLayout } from '../library/FurniturePlacement';
+import { normalizeCreations, normalizeSources, normalizeVersions, type Creation } from '../creator/types';
 
 export const OWNER_TOKEN_KEY = 'reading_atlas_owner_v1';
 
@@ -526,4 +527,136 @@ export async function pullJournalFromCloud(): Promise<CloudJournalPullResult> {
   if (!res.ok) return { ok: false, reason: res.reason };
   const raw = res.data?.journal;
   return { ok: true, journal: raw ? normalizeJournal(raw) : null };
+}
+
+/* ------------------------------------------------------------------ */
+/* Creator Studio creations (PR #13 · M8 Phase 1)                      */
+/* ------------------------------------------------------------------ */
+
+export interface CloudCreationPushResult {
+  ok: boolean;
+  reason?: string;
+  /** Version number confirmed by D1 after the push. */
+  currentVersion?: number;
+}
+
+function creationSourcePayload(creation: Creation): Array<Record<string, unknown>> {
+  return creation.sources.map((s) => ({
+    id: s.id,
+    bookId: s.bookId,
+    quoteId: s.quoteId,
+    authorName: s.authorName,
+    bookTitle: s.bookTitle,
+    excerpt: s.excerpt,
+    createdAt: s.createdAt
+  }));
+}
+
+/**
+ * Pushes one creation to D1. `existsInCloud` selects POST (first sync → creates the
+ * row + v1 snapshot) vs PUT (later saves → the worker bumps the version when title
+ * or body changed). A POST answered with 409 `creation_exists` (e.g. a retry after a
+ * lost response) falls back to PUT. Never throws; returns `{ ok: false }` silently.
+ */
+export async function pushCreationToCloud(creation: Creation, existsInCloud: boolean): Promise<CloudCreationPushResult> {
+  if (!(await isCloudActive())) return { ok: false, reason: 'db_unconfigured' };
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(creation.id)) return { ok: false, reason: 'invalid_id' };
+
+  const payload = {
+    kind: creation.kind,
+    title: creation.title,
+    body: creation.body,
+    status: creation.status,
+    sources: creationSourcePayload(creation)
+  };
+
+  let res: ApiResult;
+  if (!existsInCloud) {
+    res = await cloudRequest('/creations', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: creation.id,
+        ...payload,
+        createdAt: creation.createdAt,
+        updatedAt: creation.updatedAt
+      })
+    });
+    if (!res.ok && (res.status === 409 || res.reason === 'creation_exists')) {
+      res = await cloudRequest(`/creations/${encodeURIComponent(creation.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload)
+      });
+    }
+  } else {
+    res = await cloudRequest(`/creations/${encodeURIComponent(creation.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    });
+  }
+  if (!res.ok) return { ok: false, reason: res.reason };
+  const confirmed = asRecord(res.data?.creation)?.currentVersion;
+  const currentVersion = typeof confirmed === 'number' && Number.isFinite(confirmed) ? confirmed : creation.currentVersion;
+  return { ok: true, currentVersion };
+}
+
+/** Deletes one of the owner's creations from D1 (silent when D1 is not active). */
+export async function deleteCreationFromCloud(id: string): Promise<{ ok: boolean; reason?: string }> {
+  if (!(await isCloudActive())) return { ok: false, reason: 'db_unconfigured' };
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) return { ok: false, reason: 'invalid_id' };
+  const res = await cloudRequest(`/creations/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (res.ok || res.status === 404) return { ok: true };
+  return { ok: false, reason: res.reason };
+}
+
+export interface CloudCreationsPullResult {
+  ok: boolean;
+  creations: Creation[];
+  reason?: string;
+}
+
+/**
+ * Downloads the owner's creations with their sources and full version history:
+ * `GET /api/creations` → for each id `GET /api/creations/:id` + `GET .../versions`.
+ * Returned creations carry `cloudVersion = currentVersion` so the store can merge
+ * them. Any failure degrades silently to `{ ok: false, creations: [] }`.
+ */
+export async function pullCreationsFromCloud(): Promise<CloudCreationsPullResult> {
+  if (!(await isCloudActive())) return { ok: false, creations: [], reason: 'db_unconfigured' };
+  const list = await cloudRequest('/creations', { method: 'GET' });
+  if (!list.ok) return { ok: false, creations: [], reason: list.reason };
+  const rows = Array.isArray(list.data?.creations) ? (list.data?.creations as unknown[]) : [];
+  const out: Creation[] = [];
+  for (const rowRaw of rows.slice(0, 100)) {
+    const row = asRecord(rowRaw);
+    const id = typeof row?.id === 'string' ? row.id : '';
+    if (!id) continue;
+    const detail = await cloudRequest(`/creations/${encodeURIComponent(id)}`, { method: 'GET' });
+    if (!detail.ok) continue;
+    const c = asRecord(detail.data?.creation);
+    if (!c || typeof c.id !== 'string') continue;
+    const vers = await cloudRequest(`/creations/${encodeURIComponent(id)}/versions`, { method: 'GET' });
+    const versions = vers.ok && Array.isArray(vers.data?.versions) ? vers.data?.versions : [];
+    const createdAt = typeof c.createdAt === 'string' ? c.createdAt : new Date().toISOString();
+    const updatedAt = typeof c.updatedAt === 'string' ? c.updatedAt : createdAt;
+    const normalized = normalizeCreations({
+      creations: [
+        {
+          id: c.id,
+          kind: c.kind,
+          title: c.title,
+          body: c.body,
+          status: c.status,
+          currentVersion: c.currentVersion,
+          createdAt,
+          updatedAt,
+          sources: normalizeSources(c.sources, createdAt),
+          versions: normalizeVersions(versions, updatedAt),
+          cloudVersion: c.currentVersion,
+          cloudSyncedAt: new Date().toISOString()
+        }
+      ]
+    });
+    if (normalized.length > 0) out.push(normalized[0]);
+  }
+  return { ok: true, creations: out };
 }

@@ -127,6 +127,9 @@ export class Overlay {
           <button class="nav-btn" id="btn-study" type="button" data-drawer="study" aria-expanded="false">
             <span class="long">My Study</span><span class="short">Study</span>
           </button>
+          <button class="nav-btn" id="btn-studio" type="button" data-drawer="studio" aria-expanded="false" title="Creator Studio — 문장에서 글로">
+            <span class="long">Studio</span><span class="short">Studio</span>
+          </button>
           <button class="nav-btn" id="btn-library" type="button" data-drawer="library" aria-expanded="false">
             <span class="long">My Library</span><span class="short">Library</span>
           </button>

@@ -23,6 +23,8 @@ import type { DrawerManager, ManagedDrawer } from './drawerManager';
 
 export interface JournalDrawerCallbacks {
   onOpenPassage: (index: number) => void;
+  /** `글로 발전시키기 →` — opens CREATOR STUDIO editor with the quote attached. */
+  onDevelopQuote: (quoteId: string) => void;
 }
 
 export interface JournalDrawerDebugState {
@@ -324,6 +326,7 @@ export class JournalDrawer implements ManagedDrawer {
             <div class="jcard__foot">
               <span class="jcard__date">Saved ${fmtDate(entry!.noteAt ?? entry!.savedAt)}</span>
               <div class="jcard__actions">
+                <button type="button" class="jcard__develop" data-develop="${escapeHtml(q.id)}">글로 발전시키기 →</button>
                 <button type="button" data-read="${i}">다시 읽기</button>
                 <button type="button" data-remove="${escapeHtml(q.id)}" aria-label="Remove ${escapeHtml(q.author)} quote">Remove</button>
               </div>
@@ -337,6 +340,11 @@ export class JournalDrawer implements ManagedDrawer {
   private handleListClick(e: MouseEvent): void {
     const target = e.target as HTMLElement | null;
     if (!target) return;
+    const developBtn = target.closest<HTMLButtonElement>('[data-develop]');
+    if (developBtn?.dataset.develop) {
+      this.cb.onDevelopQuote(developBtn.dataset.develop);
+      return;
+    }
     const readBtn = target.closest<HTMLButtonElement>('[data-read]');
     if (readBtn) {
       const index = Number(readBtn.dataset.read);
