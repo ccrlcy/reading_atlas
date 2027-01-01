@@ -125,6 +125,9 @@ export class Overlay {
           <button class="nav-btn" id="btn-study" type="button" data-drawer="study" aria-expanded="false">
             <span class="long">My Study</span><span class="short">Study</span>
           </button>
+          <button class="nav-btn" id="btn-library" type="button" data-drawer="library" aria-expanded="false">
+            <span class="long">My Library</span><span class="short">Library</span>
+          </button>
           <button class="nav-btn" id="btn-dossier" type="button" data-drawer="dossier" aria-expanded="false">
             <span class="long">Dossier</span><span class="short">Dossier</span>
           </button>
