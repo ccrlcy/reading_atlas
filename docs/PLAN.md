@@ -1,6 +1,6 @@
 # Reading Atlas — 세계 도서관 · 철학 광장 마스터 기획서
 
-> 최종 업데이트: **2027-01-01** (`main` 기준 `da93e15` · 라이브 Worker `ba662cc3`)  
+> 최종 업데이트: **2027-01-01** (`main` 기준 `f4d543b` · 라이브 Worker `de1c0125`)  
 > 저장소: **`ccrlcy/reading_atlas`** (공개 · **완전 독립 프로젝트** — 타 프로젝트와 코드·색상·에셋 일절 비공유)
 
 ---
@@ -23,7 +23,8 @@
 | **공동 건물 복도·번호 방문** | `classic-hall` 공동 복도(로비→복도→휴식 라운지), 번호 매긴 방 문 배정·입장/퇴장 흐름, 절차적 재질(회벽·월넛 세장·에메랄드 러너·창호·황동 스콘) | **완료 (머지)** | PR #7 (`884f17b`) |
 | **개인 방 3D 그래픽 리빌드** | 개인 방·개인 도서관 내부를 공동 건물 수준으로 재구축(3테마 플라스터·판재 마루·몰딩·창살 창·빛기둥·러그·스콘, 가구 디테일, 에디터/보행 벽 오클루전 전면 수정) | **완료 · 라이브 배포** | PR #8 (`c4f1107`) · Worker `fdb7f325` |
 | **3단계: 독서·콘텐츠 발견 시스템** | 퍼블릭 도메인 고전 **28선 · 4개 컬렉션**(스토아·동양·문학·철학), 서가 `[E]` **Shelf Collection / Book Picker**(컬렉션 탭·추천/읽은 책·제목/저자 검색), Book Reader 컬렉션 빵·같은 서가 이전/다음 책·1탭 문장 수집·`MY STUDY에서 보기`, `MY STUDY` 진도 요약·컬렉션 필·추천 미열람·`다시 읽기`, `readBookIds` 추가 호환 저장·컬렉션 라벨 MD 내보내기 | **완료 · 라이브 배포** | PR #9 (`599702b`) · Worker `ba662cc3` |
-| **ATLAS · 40 사진·도면 시각화 리빌드** | 텍스트 목록이던 `ATLAS · 40`을 뮤지엄급 시각 아카이브로 리빌드 — 도판 105컷 경량 WebP(5.9 MB)·카드 표지 썸네일 40·실제 도면 17곳 전용 뷰(원본 비율 ↔ 확대 보기), 16:10 사진 카드·`LIVE 3D`/`COMING SOON`/`도면` 배지, `전체 40`·`LIVE 3D`·`도면 보유 17` 필터·시대 탭·한/영 검색, 상세 갤러리·Wikimedia 출처 표기·프룬크잘 슬롯 정정 | **PR 제출 (미머지)** | PR #10 (`feature/atlas-visual-archive`) |
+| **ATLAS · 40 사진·도면 시각화 리빌드** | 텍스트 목록이던 `ATLAS · 40`을 뮤지엄급 시각 아카이브로 리빌드 — 도판 105컷 경량 WebP(5.9 MB)·카드 표지 썸네일 40·실제 도면 17곳 전용 뷰(원본 비율 ↔ 확대 보기), 16:10 사진 카드·`LIVE 3D`/`COMING SOON`/`도면` 배지, `전체 40`·`LIVE 3D`·`도면 보유 17` 필터·시대 탭·한/영 검색, 상세 갤러리·Wikimedia 출처 표기·프룬크잘 슬롯 정정 | **완료 · 라이브 배포** | PR #10 (`f4d543b`) · Worker `de1c0125` |
+| **MY LIBRARY 진입 UX 개선** | 첫 실행(0개) 환영 카드 — 실제 3D 룸 캡처 3종 WebP 테마 미리보기·원탭 빠른 시작(클래식 서재 / 공동 건물 개인 방 / 직접 설정)·생성 폼 비주얼 테마 썸네일 선택·기존 카드 테마 썸네일 | **PR 제출 (미머지)** | PR #11 (`feature/my-library-ux`) |
 | **다음: 리깅 캐릭터 & 디테일** | 안경 분리 A-포즈 3D 리깅 GLB 교체(`attachAnimationMixer` 연동), 모바일 우상단 메뉴 가독성 스크림, 실시간 멀티플레이(Durable Objects) | 대기 | — |
 
 ---
@@ -97,7 +98,8 @@
 - [ ] 실기기(아이폰/PC GPU) 최신 라이브 v1 체험 및 피드백 반영
 - [x] 모바일 우상단 텍스트 메뉴 가독성 페이퍼 스크림 추가 (`bf85da7`)
 - [x] 개인 도서관·상호작용·공동 건물 복도·개인 방 3D 리빌드 (PR #5~#8, `c4f1107` · Worker `fdb7f325`)
-- [x] ATLAS · 40 사진·도면 시각화 리빌드 (`feature/atlas-visual-archive`, PR #10 — 미머지)
+- [x] ATLAS · 40 사진·도면 시각화 리빌드 (PR #10 머지 `f4d543b` · Worker `de1c0125` 라이브 배포)
+- [ ] MY LIBRARY 진입 UX 개선 (`feature/my-library-ux`, PR #11 — 리뷰 대기)
 - [ ] 안경 분리 A-포즈 리깅 GLB(`Idle_Stand/Walk/Idle_Sit/Read_Open`) 제작 및 `attachAnimationMixer` 연동
 - [ ] 실시간 비언어 멀티플레이(Durable Objects) 및 다음 3D 도서관 씬 확장
 - [ ] 커스텀 도메인 후보 결정
@@ -167,7 +169,7 @@
 
 ---
 
-## 10. ATLAS · 40 사진·도면 시각화 리빌드 (PR #10 `feature/atlas-visual-archive` — 미머지)
+## 10. ATLAS · 40 사진·도면 시각화 리빌드 (PR #10 `f4d543b` 머지 · Worker `de1c0125` 라이브 배포)
 
 텍스트 목록이던 `ATLAS · 40`을 실제 건축 도판으로 보는 **뮤지엄급 시각 아카이브**로 리빌드했다. `PeabodyScene` · `PersonalLibraryScene` · `SharedBuildingScene`과 `reading_atlas_journal_v1` · `reading_atlas_spaces_v1` 저장 스키마는 건드리지 않았다.
 
@@ -177,3 +179,14 @@
 - **컴팩트 필터 바**: `전체 40` · `LIVE 3D` · `도면 보유 17` 칩 + 검색 입력(도서관명·국가·시대 한/영) + 기존 시대 탭(`Ancient · 4` / `Medieval / Baroque · 11` / `Modern · 20` / `Philosophy Plaza / Cafe · 5`) 유지
 - **도서관 상세 시트**: 카드 클릭 시 `← 목록으로` 에디토리얼 상세 뷰 — 도판 갤러리(외관/내부/추가 컷 전환, 캡션 + Wikimedia Commons 작가·라이선스·원본 링크), 실측 도면 17곳 전용 `FLOOR PLAN · 실측 도면` 섹션(기본 `원본 비율` 맞춤, `확대 보기` 1:1 원본 픽셀 스크롤 — 도면 클릭으로도 전환, 데스크톱은 도판+도면 스프레드), 시대·위치·건축가·규모·분위기·도판 수 스펙, 역사·열람 분위기 요약과 건축 포인트, `Visited`/`Save` 기록. 피바디에는 **`피바디 3D 입장하기 →`** CTA, 나머지 39곳에는 `COMING SOON` 안내
 - **검증**: `tsc --noEmit && vite build` 0 errors · Playwright 1회 패스(`1280×720` + `390×844`, `scripts/verify_atlas_visual_archive.py`) 54/54 통과 — 카드 40·썸네일 40·배지 1/39/17·필터/검색·상세 갤러리·도면 원본 비율↔확대 보기·출처 표기·방문/저장 `localStorage`·피바디 CTA·모바일 단일 컬럼/무오버플로 확인, 렌더된 모든 이미지 `complete && naturalWidth > 0`(0 broken), 콘솔/페이지/네트워크 오류 0 (`ra-pr10-atlas-grid.png`, `ra-pr10-atlas-detail.png`, `ra-pr10-atlas-mobile.png`)
+
+---
+
+## 11. MY LIBRARY 진입 UX 개선 (PR #11 `feature/my-library-ux` — 리뷰 대기)
+
+처음 `MY LIBRARY`를 여는 순간(공간 0개)을 초대하고 시각적으로 보여 주는 첫 실행 UX다. 기존 공간 생성·편집, `reading_atlas_spaces_v1` · `reading_atlas_journal_v1` 스키마, 3D 씬(`PeabodyScene` · `PersonalLibraryScene` · `SharedBuildingScene`)은 그대로다.
+
+- **실제 3D 테마 미리보기 (`public/data/theme-previews/`, $0)**: PR #8 실캡처(`ra-pr8-room-{classic,cozy-reading-room,modern-study}.png`)에서 상단 HUD 바를 잘라 520px WebP(q74)로 압축한 3장(각 ~10 KB). `scripts/build_theme_previews.py`로 재생성 가능 — 빈 상태 스타터 카드·생성 폼 테마 선택기·기존 공간 카드 썸네일에 공용 사용
+- **첫 실행 환영 카드 (`spaces.length === 0`)**: 트래버틴/서피스/에메랄드/브래스 1px 헤어라인·그림자 0 에디토리얼 카드 — 한 줄 소개 문구, 3테마 실사 썸네일 그리드(선택 시 에메랄드 테두리), 원탭 빠른 시작 `클래식 서재 바로 만들기`(선택 테마로 독립형 생성 후 즉시 입장) · `공동 건물 개인 방 바로 만들기`(`classic-hall` 개인 방 생성 후 즉시 입장) · `직접 설정해서 만들기`(기존 생성 폼)
+- **생성 폼·기존 카드 다듬기**: 생성 폼의 테마 `<select>`를 비주얼 썸네일 카드 선택기로 교체(선택 테마 유지), 기존 공간 카드 왼쪽에 테마 썸네일 추가. `focus({ preventScroll: true })`·`#app.scrollLeft === 0` 유지
+- **검증**: `tsc --noEmit && vite build` 0 errors · Playwright 1회 패스(`1280×720` + `390×844`, `scripts/verify_my_library_ux.py`) — 빈 상태 3테마 썸네일/원탭 버튼·원탭 생성 후 즉시 입장·폼 테마 선택·카드 썸네일·0 broken images·`#app.scrollLeft === 0`·모바일 무오버플로, 콘솔/페이지/네트워크 오류 0 (`ra-pr11-mylibrary-empty.png`, `ra-pr11-mylibrary-list.png`, `ra-pr11-mylibrary-mobile.png`)

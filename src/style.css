@@ -3538,6 +3538,11 @@ body.in-personal-library #chrome {
   gap: 8px;
 }
 
+.lib-create-row[hidden],
+.lib-sub[hidden] {
+  display: none;
+}
+
 .lib-btn {
   padding: 7px 12px;
   border: 1px solid var(--hairline-strong);
@@ -3665,6 +3670,30 @@ body.in-personal-library #chrome {
   border: 1px solid var(--rule);
   background: var(--surface);
   display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.lib-card__media {
+  flex: 0 0 92px;
+  border: 1px solid var(--rule);
+  background: var(--canvas);
+  overflow: hidden;
+}
+
+.lib-card__media img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 520 / 266;
+  object-fit: cover;
+}
+
+.lib-card__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
   flex-direction: column;
   gap: 6px;
 }
@@ -3725,8 +3754,183 @@ body.in-personal-library #chrome {
 
 .lib-card__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 4px;
+}
+
+/* MY LIBRARY — first-run welcome, visual theme cards (PR #11)              */
+/* Travertine canvas · Surface cards · Emerald selection · Brass labels ·   */
+/* 1px hairlines · square corners · zero shadows                            */
+
+.lib-welcome {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  padding: 15px 14px 14px;
+  border: 1px solid var(--rule);
+  background: var(--canvas);
+}
+
+.lib-welcome__lead {
+  margin: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--font-ko-serif);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  word-break: keep-all;
+}
+
+.lib-welcome__step {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lib-welcome__label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--brass);
+}
+
+.lib-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.lib-theme-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 0 0 8px;
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.lib-theme-card:hover {
+  border-color: var(--brass);
+}
+
+.lib-theme-card.is-selected {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.lib-theme-card__media {
+  display: block;
+  aspect-ratio: 520 / 266;
+  overflow: hidden;
+  background: var(--canvas);
+  border-bottom: 1px solid var(--rule);
+}
+
+.lib-theme-card.is-selected .lib-theme-card__media {
+  border-bottom-color: var(--accent);
+}
+
+.lib-theme-card__media img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lib-theme-card__name {
+  padding: 2px 6px 0;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lib-theme-card.is-selected .lib-theme-card__name {
+  color: var(--accent);
+}
+
+.lib-theme-card__mood {
+  padding: 0 6px;
+  font-family: var(--font-ko);
+  font-size: 9.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  word-break: keep-all;
+}
+
+.lib-quick-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lib-quick-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 12px;
+  font-family: var(--font-ko);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-align: center;
+}
+
+.lib-quick-btn--main {
+  justify-content: space-between;
+  padding: 13px 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.lib-quick-btn--main::after {
+  content: '→';
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.lib-quick-btn--form {
+  padding: 9px 12px;
+  border-style: dashed;
+  border-color: var(--hairline-strong);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.lib-quick-btn--form:hover {
+  border-color: var(--brass);
+  color: var(--ink);
+}
+
+.lib-welcome__note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--muted);
+  word-break: keep-all;
 }
 
 /* Personal Library 3D HUD */
