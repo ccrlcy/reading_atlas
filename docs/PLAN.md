@@ -1,6 +1,6 @@
 # Reading Atlas — 세계 도서관 · 철학 광장 마스터 기획서
 
-> 최종 업데이트: **2027-01-01** (`main` 기준 `aa9be93` · **PR #13 머지 `0d4a663` · D1 `0002_creator_studio.sql` 적용 · 라이브 Worker `50496e40`** · **PR #14 `feature/character-v4-rigged` 오픈 — 미머지·미배포**)  
+> 최종 업데이트: **2027-01-01** (`main` 기준 `49397d3` · **PR #13 머지 `0d4a663` · D1 `0002_creator_studio.sql` 적용** · **PR #14 머지 `49397d3` · 라이브 Worker `e6d7d64c`**)  
 > 저장소: **`ccrlcy/reading_atlas`** (공개 · **완전 독립 프로젝트** — 타 프로젝트와 코드·색상·에셋 일절 비공유)
 
 ---
@@ -27,7 +27,7 @@
 | **MY LIBRARY 진입 UX 개선** | 첫 실행(0개) 환영 카드 — 실제 3D 룸 캡처 3종 WebP 테마 미리보기·원탭 빠른 시작(클래식 서재 / 공동 건물 개인 방 / 직접 설정)·생성 폼 비주얼 테마 썸네일 선택·기존 카드 테마 썸네일 | **완료 · 라이브 배포** | PR #11 (`2ddda05`) · Worker `421f941d` |
 | **D1 클라우드 동기화 · 공유 링크** | Cloudflare Workers + D1 백엔드(`worker/index.ts` · `migrations/0001_init.sql`), 익명 SHA-256 기기 토큰(`X-Owner-Token`)으로 개인 공간·독서 일지 백업/동기화, 8자 `share_slug` 읽기 전용 `/?room=<slug>` 방문·`내 서재로 복제하기`, MY LIBRARY `공유` 버튼·상태 필(`로컬 저장`/`클라우드 동기화됨`), D1 미바인딩/오프라인 시 localStorage 무오류 폴백 · **Cloudflare D1 Free `reading-atlas-db` 연결(`DB`) · `0001_init.sql` 적용 · 라이브 API 스모크 통과** | **완료 · 라이브 배포** | PR #12 (`dfc9227`) · Worker `95f37230` |
 | **CREATOR STUDIO (M8 Phase 1)** | 문장에서 글로 — 6종 창작물(`quote`·`margin_note`·`impression`·`review`·`essay`·`recommendation`), D1 `creations`·`creation_versions`·`creation_sources` + REST API 6 라우트(소유자 격리 `403`), 로컬 `reading_atlas_creations_v1` 저장 + D1 동기화(오프라인/미설정 무오류 폴백), 에디토리얼 Studio 드로어(목록/편집/버전 기록), MY STUDY `글로 발전시키기 →` · **D1 `0002_creator_studio.sql` 적용 · 라이브 API 스모크 통과** | **완료 · 라이브 배포** | PR #13 (`0d4a663`) · Worker `50496e40` |
-| **v4 리깅 캐릭터 (남·여 20대)** | Tripo HD → 리토폴로지 80k → **Mixamo 자동 리깅(65 `mixamorig:*` 본 + 스킨)** → glTF-Transform 경량화: 남 `reader_male.glb`(51,974 tris · 3,023,088 B · 1.70 m), 여 `reader_female.glb`(51,996 tris · 3,769,760 B · 1.62 m, UV 정정본), 3×1536² WebP q82 PBR. `ReaderCharacter` 아바타 전환(`localStorage['reading_atlas_avatar_v1']`)·오버레이 `M / F` 토글, 피바디·개인 방·공동 건물 3씬 공통 적용, `attachAnimationMixer` 훅 유지 | **PR 오픈 (미머지·미배포)** | PR #14 (`feature/character-v4-rigged`) |
+| **v4 리깅 캐릭터 (남·여 20대)** | Tripo HD → 리토폴로지 80k → **Mixamo 자동 리깅(65 `mixamorig:*` 본 + 스킨)** → glTF-Transform 경량화: 남 `reader_male.glb`(51,974 tris · 3,023,088 B · 1.70 m), 여 `reader_female.glb`(51,996 tris · 3,769,760 B · 1.62 m, UV 정정본), 3×1536² WebP q82 PBR. `ReaderCharacter` 아바타 전환(`localStorage['reading_atlas_avatar_v1']`)·오버레이 `M / F` 토글, 피바디·개인 방·공동 건물 3씬 공통 적용, `attachAnimationMixer` 훅 유지 | **완료 · 라이브 배포** | PR #14 (`49397d3` · Worker `e6d7d64c`) |
 | **다음: 캐릭터 모션 & 디테일** | Mixamo 모션 클립(`Idle_Stand / Walk / Idle_Sit / Read_Open`) 연결(`attachAnimationMixer`), 모바일 우상단 메뉴 가독성 스크림, 실시간 멀티플레이(Durable Objects) | 대기 | — |
 
 ---
@@ -243,7 +243,7 @@
 
 ---
 
-## 14. v4 리깅 캐릭터 — 남·여 20대 Mixamo 65본 (PR #14 `feature/character-v4-rigged` · 오픈 · 미머지·미배포)
+## 14. v4 리깅 캐릭터 — 남·여 20대 Mixamo 65본 (PR #14 · `49397d3` · 완료 · 라이브 배포 Worker `e6d7d64c`)
 
 `main`(`aa9be93`)에서 분기. 1세대 정적 `reader_male.glb`(36k tris · 리깅 없음)를 **Tripo HD H3.5 → 리토폴로지 80,000 tris → Mixamo 자동 리깅**한 v4 남·여 GLB로 교체했다. `PeabodyScene` · `PersonalLibraryScene` · `SharedBuildingScene`, `CREATOR STUDIO`, `ATLAS · 40`, `MY LIBRARY`, D1 동기화, 모든 `reading_atlas_*` 저장 스키마와 기존 3D 지오메트리는 그대로다.
 
