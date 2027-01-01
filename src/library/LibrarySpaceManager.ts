@@ -73,6 +73,23 @@ export class LibrarySpaceManager {
     return updated;
   }
 
+  /**
+   * Inserts or replaces a space bundle pulled from the cloud backup, re-owned by
+   * this device's local owner id. Used only by cloud restore — never overwrites a
+   * newer local copy (callers compare `updatedAt` first).
+   */
+  upsertBundle(space: LibrarySpace, layout?: SpaceLayout | null): LibrarySpace {
+    const cleanSpace: LibrarySpace = { ...space, ownerId: this.getOwnerId() };
+    this.adapter.saveSpace(cleanSpace);
+    if (layout) {
+      const bounds = getRoomBounds(cleanSpace.type);
+      const cleanLayout = sanitizeSpaceLayout(layout, cleanSpace.id, bounds);
+      this.adapter.saveLayout(cleanLayout);
+    }
+    this.emit();
+    return cleanSpace;
+  }
+
   deleteSpace(spaceId: string): boolean {
     const existing = this.adapter.getSpace(spaceId);
     if (!existing) return false;

@@ -15,7 +15,7 @@ import { buildPeabodyAnchors } from './game/anchors';
 import { LocalPresenceBus, PresenceHalo, type GreetingKind } from './game/social';
 import { QUOTES, countByCollection, getCollectionPosition, getQuoteIndex } from './game/quotes';
 import * as journal from './game/journal';
-import type { LibrarySpace, SpaceVisibility } from './library/LibrarySpace';
+import { SPACE_THEMES, type LibrarySpace, type SpaceVisibility } from './library/LibrarySpace';
 import { LibrarySpaceManager } from './library/LibrarySpaceManager';
 import { FurnitureEditor } from './library/FurnitureEditor';
 import { canViewSpace } from './library/SpacePermissions';
@@ -28,6 +28,18 @@ import { DEFAULT_SHARED_BUILDING_ID, getSharedBuilding } from './building/Shared
 import { getRoomEntryView } from './building/BuildingLayout';
 import { SharedBuildingScene } from './scene/SharedBuildingScene';
 import { BuildingHud } from './ui/buildingHud';
+import { SharedRoomBanner } from './ui/sharedRoomBanner';
+import {
+  checkCloudHealth,
+  fetchSharedSpace,
+  pullJournalFromCloud,
+  pullSpacesFromCloud,
+  subscribeCloudStatus,
+  syncJournalToCloud,
+  syncSpacesToCloud,
+  type CloudHealth,
+  type SharedRoom
+} from './sync/cloudSync';
 import type { CharacterPromptInfo } from './character/CharacterController';
 import type { CharacterState } from './character/CharacterState';
 
@@ -124,19 +136,25 @@ const spaceManager = new LibrarySpaceManager();
 const buildingRegistry = new BuildingRoomRegistry(spaceManager, DEFAULT_SHARED_BUILDING_ID);
 let activePersonalScene: PersonalLibraryScene | null = null;
 let activePersonalEditor: FurnitureEditor | null = null;
-let activePersonalUi: LibraryEditorUI | null = null;
+let activePersonalHud: LibraryEditorUI | SharedRoomBanner | null = null;
+let sharedVisitBanner: SharedRoomBanner | null = null;
+let sharedErrorBanner: SharedRoomBanner | null = null;
+let activeSharedRoom: SharedRoom | null = null;
 let personalReturnSlotIndex: number | null = null;
 let personalReturnSpaceId: string | null = null;
 let buildingScene: SharedBuildingScene | null = null;
 let buildingHud: BuildingHud | null = null;
 
 function teardownPersonalSpace(): void {
-  activePersonalUi?.dispose();
+  activePersonalHud?.dispose();
   activePersonalScene?.dispose();
-  activePersonalUi = null;
+  sharedVisitBanner?.dispose();
+  activePersonalHud = null;
   activePersonalScene = null;
   activePersonalEditor = null;
-  document.body.classList.remove('in-personal-library');
+  sharedVisitBanner = null;
+  activeSharedRoom = null;
+  document.body.classList.remove('in-personal-library', 'in-shared-visit');
 }
 
 /** Back to the Peabody atrium (standalone libraries / leaving the shared building). */
@@ -196,6 +214,7 @@ function mountBuildingExternalScene(): void {
 
 /** 공동 건물 entry: lobby spawn, or directly outside a given room's door. */
 function enterSharedBuilding(spaceId?: string | null): void {
+  dismissSharedErrorBanner();
   if (explore.active) exitWalk(false);
   drawers.close();
   if (activePersonalScene) {
@@ -258,6 +277,7 @@ function exitPersonalToBuilding(): void {
 
 function enterPersonalSpace(space: LibrarySpace, editMode: boolean, fromBuildingSlotIndex: number | null = null): void {
   if (!canViewSpace(space, spaceManager.getOwnerId())) return;
+  dismissSharedErrorBanner();
   if (explore.active) exitWalk(false);
   drawers.close();
   teardownPersonalSpace();
@@ -322,7 +342,7 @@ function enterPersonalSpace(space: LibrarySpace, editMode: boolean, fromBuilding
 
   activePersonalEditor = editor;
   activePersonalScene = sceneHost;
-  activePersonalUi = hud;
+  activePersonalHud = hud;
 
   document.body.classList.add('in-personal-library');
   joystick.setVisible(false);
@@ -335,9 +355,254 @@ function enterPersonalSpace(space: LibrarySpace, editMode: boolean, fromBuilding
   });
 }
 
+/* ---------------- shared room links (/?room=<slug>) · PR #12 ---------------- */
+
+function getRoomParam(): string | null {
+  try {
+    const slug = new URLSearchParams(window.location.search).get('room');
+    return slug && slug.trim() ? slug.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearRoomParamFromUrl(): void {
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('room')) return;
+    url.searchParams.delete('room');
+    const query = url.searchParams.toString();
+    window.history.replaceState(null, '', `${url.pathname}${query ? `?${query}` : ''}${url.hash}`);
+  } catch {
+    /* history unavailable — ignore */
+  }
+}
+
+function dismissSharedErrorBanner(): void {
+  sharedErrorBanner?.dispose();
+  sharedErrorBanner = null;
+}
+
+function exitSharedVisitToPeabody(): void {
+  clearRoomParamFromUrl();
+  exitPersonalSpace();
+}
+
+/**
+ * Enters someone else's shared room in read-only visit mode: a synthetic space +
+ * the shared layout are handed to the normal 3D PersonalLibraryScene, but the editing
+ * HUD is replaced by the read-only SharedRoomBanner (no edit/theme/visibility controls).
+ */
+function enterSharedVisitRoom(room: SharedRoom): void {
+  dismissSharedErrorBanner();
+  if (explore.active) exitWalk(false);
+  drawers.close();
+  teardownPersonalSpace();
+  buildingScene?.cancelTransition();
+  buildingScene?.character.setEnabled(false);
+  document.body.classList.remove('in-shared-building');
+
+  const visitSpace: LibrarySpace = { ...room.space };
+  const editor = new FurnitureEditor(spaceManager, visitSpace, room.layout);
+  let banner!: SharedRoomBanner;
+  let bannerReady = false;
+  let pendingPrompt: CharacterPromptInfo | null = null;
+  const sceneHost = new PersonalLibraryScene(
+    canvas,
+    visitSpace,
+    editor,
+    {
+      onPromptChange: (prompt) => {
+        if (bannerReady) banner.setPrompt(prompt);
+        else pendingPrompt = prompt;
+      },
+      onInteractFurniture: (target, state) => {
+        if (state === 'INTERACTING' && target.furnitureType === 'bookshelf') {
+          shelfPicker.openWith({ collection: 'all', status: 'recommend' });
+        } else if (state === 'WRITING' || state === 'READING') {
+          banner?.showToast('공유된 서재를 둘러보는 중입니다. 읽기 전용 모드입니다.');
+        }
+      }
+    },
+    {
+      exitDoor: null,
+      spawn: getRoomEntryView(visitSpace.type, getRoomBounds(visitSpace.type))
+    }
+  );
+  sceneHost.setEditMode(false);
+
+  const theme = SPACE_THEMES[room.space.themeId];
+  banner = new SharedRoomBanner(uiRoot, {
+    mode: 'visit',
+    title: room.title,
+    themeLabel: theme?.name ?? '',
+    isTouch,
+    onClone: () => cloneSharedRoomToLibrary(room),
+    onExit: () => exitSharedVisitToPeabody(),
+    onInteract: () => sceneHost.character.interact(),
+    onJoystickChange: (x, y) => sceneHost.character.setJoystick(x, y)
+  });
+  bannerReady = true;
+  banner.setPrompt(pendingPrompt);
+
+  activePersonalEditor = editor;
+  activePersonalScene = sceneHost;
+  activePersonalHud = banner;
+  sharedVisitBanner = banner;
+  activeSharedRoom = room;
+
+  document.body.classList.add('in-personal-library', 'in-shared-visit');
+  joystick.setVisible(false);
+
+  peabody.setExternalScene({
+    scene: sceneHost.scene,
+    camera: sceneHost.camera,
+    onUpdate: (dt) => sceneHost.update(dt),
+    onResize: (w, h) => sceneHost.resize(w, h)
+  });
+}
+
+function cloneSharedRoomToLibrary(room: SharedRoom): void {
+  const baseName = room.title.slice(0, 38) || '공유된 서재';
+  const existingNames = new Set(spaceManager.listSpaces().map((s) => s.name));
+  let name = `${baseName} (복제)`;
+  let n = 2;
+  while (existingNames.has(name) && n < 100) {
+    name = `${baseName} (복제 ${n})`;
+    n++;
+  }
+  const { space: created } = spaceManager.createSpace({
+    type: room.spaceType,
+    name,
+    description: room.space.description,
+    themeId: room.space.themeId,
+    visibility: 'PRIVATE'
+  });
+  const placements = room.layout.placements.map((p) => ({
+    ...p,
+    id: `${created.id}_${p.id}`,
+    spaceId: created.id
+  }));
+  spaceManager.saveLayout(created.id, placements);
+  const cloned = spaceManager.getSpace(created.id) ?? created;
+  clearRoomParamFromUrl();
+  enterPersonalSpace(cloned, false);
+  activePersonalHud?.showToast('공유된 서재를 내 서재로 복제했습니다.');
+}
+
+function showSharedRoomError(reason: string): void {
+  let message = '공유 서재를 불러오지 못했습니다.';
+  if (reason === 'not_found') message = '삭제되었거나 존재하지 않는 공유 서재입니다.';
+  else if (reason === 'invalid_slug') message = '공유 링크 주소가 올바르지 않습니다.';
+  else if (reason === 'db_unconfigured') message = '아직 클라우드 공유가 활성화되지 않았습니다.';
+  else if (reason === 'offline' || reason === 'network_error') message = '네트워크에 연결되어 있지 않아 공유 서재를 불러오지 못했습니다.';
+  dismissSharedErrorBanner();
+  sharedErrorBanner = new SharedRoomBanner(uiRoot, {
+    mode: 'error',
+    message,
+    onExit: () => {
+      clearRoomParamFromUrl();
+      dismissSharedErrorBanner();
+    }
+  });
+}
+
+async function maybeEnterSharedRoomFromUrl(): Promise<void> {
+  const slug = getRoomParam();
+  if (!slug) return;
+  const res = await fetchSharedSpace(slug);
+  if (res.ok && res.room) {
+    enterSharedVisitRoom(res.room);
+    return;
+  }
+  showSharedRoomError(res.reason ?? 'not_found');
+}
+
+/* ---------------- anonymous cloud sync (D1) · PR #12 ---------------- */
+
+let cloudReady = false;
+let cloudSyncTimer: number | null = null;
+let cloudSyncRunning = false;
+let cloudSyncQueued = false;
+
+function collectSpaceBundles(): Array<{ space: LibrarySpace; layout: ReturnType<LibrarySpaceManager['getLayout']> }> {
+  return spaceManager.listSpaces().map((space) => ({ space, layout: spaceManager.getLayout(space.id) }));
+}
+
+async function runCloudSync(): Promise<void> {
+  if (!cloudReady) return;
+  if (cloudSyncRunning) {
+    cloudSyncQueued = true;
+    return;
+  }
+  cloudSyncRunning = true;
+  try {
+    await syncSpacesToCloud(collectSpaceBundles());
+    await syncJournalToCloud(journal.loadJournal());
+  } finally {
+    cloudSyncRunning = false;
+    if (cloudSyncQueued) {
+      cloudSyncQueued = false;
+      scheduleCloudSync(600);
+    }
+  }
+}
+
+function scheduleCloudSync(delay = 1200): void {
+  if (!cloudReady) return;
+  if (cloudSyncTimer !== null) window.clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = window.setTimeout(() => {
+    cloudSyncTimer = null;
+    void runCloudSync();
+  }, delay);
+}
+
+function applyCloudReady(health: CloudHealth): void {
+  const ready = health.ok && health.db === 'd1';
+  const wasReady = cloudReady;
+  cloudReady = ready;
+  if (ready && !wasReady) scheduleCloudSync(400);
+}
+
+/** Startup cloud bootstrap: check `/api/health`, restore cloud-only data, then push local. */
+async function initCloudSync(): Promise<void> {
+  const health = await checkCloudHealth(true);
+  applyCloudReady(health);
+  if (!cloudReady) return;
+
+  const pulled = await pullSpacesFromCloud();
+  if (pulled.ok && pulled.spaces.length > 0) {
+    for (const bundle of pulled.spaces) {
+      const cloudSpace = bundle.space;
+      const local = spaceManager.getSpace(cloudSpace.id);
+      if (local && local.updatedAt >= cloudSpace.updatedAt) continue;
+      spaceManager.upsertBundle({ ...cloudSpace, ownerId: spaceManager.getOwnerId() }, bundle.layout);
+    }
+  }
+
+  const localJournal = journal.loadJournal();
+  const localIsEmpty =
+    Object.keys(localJournal.quotes).length === 0 &&
+    localJournal.contemplationSeconds === 0 &&
+    localJournal.atlas.visited.length === 0 &&
+    localJournal.atlas.saved.length === 0 &&
+    (localJournal.readBookIds ?? []).length === 0;
+  if (localIsEmpty) {
+    const pulledJournal = await pullJournalFromCloud();
+    if (pulledJournal.ok && pulledJournal.journal) {
+      journal.importJournal(pulledJournal.journal);
+    }
+  }
+  await runCloudSync();
+}
+
 const libraryDrawer = new LibraryManagerDrawer(uiRoot, drawers, spaceManager, {
   onEnterSpace: (space, editMode) => enterPersonalSpace(space, editMode)
 });
+
+spaceManager.subscribe(() => scheduleCloudSync());
+journal.subscribeJournal(() => scheduleCloudSync());
+subscribeCloudStatus((health) => applyCloudReady(health));
 
 drawers.register({
   id: 'dossier',
@@ -519,6 +784,9 @@ overlay.setSound(false);
 
 peabody.start();
 
+void maybeEnterSharedRoomFromUrl();
+void initCloudSync();
+
 interface DebugApi {
   ready: boolean;
   setPreset: (id: string, instant?: boolean) => void;
@@ -608,6 +876,18 @@ interface DebugApi {
     activeRoomSpaceId: () => string | null;
     createRoom: (name: string, visibility?: SpaceVisibility) => string;
     deleteSpace: (spaceId: string) => boolean;
+  };
+  cloud: {
+    status: () => Promise<CloudHealth>;
+    refresh: () => Promise<CloudHealth>;
+    syncNow: () => Promise<void>;
+  };
+  sharedRoom: {
+    active: () => boolean;
+    mode: () => 'visit' | 'error' | null;
+    title: () => string;
+    exit: () => void;
+    clone: () => void;
   };
   isTouch: boolean;
 }
@@ -726,6 +1006,20 @@ const api: DebugApi = {
   presenceState: () => ({ bar: presenceBar.getState(), halo: presenceHalo.state }),
   soundState: () => ({ enabled: audio.isEnabled, ctx: audio.contextState }),
   toggleSound: () => handleSound().then(() => audio.isEnabled),
+  cloud: {
+    status: () => checkCloudHealth(),
+    refresh: () => checkCloudHealth(true),
+    syncNow: () => runCloudSync()
+  },
+  sharedRoom: {
+    active: () => sharedVisitBanner !== null || sharedErrorBanner !== null,
+    mode: () => sharedVisitBanner?.mode ?? sharedErrorBanner?.mode ?? null,
+    title: () => document.querySelector<HTMLElement>('[data-shared-title]')?.textContent ?? '',
+    exit: () => exitSharedVisitToPeabody(),
+    clone: () => {
+      if (activeSharedRoom) cloneSharedRoomToLibrary(activeSharedRoom);
+    }
+  },
   personalLibrary: {
     listSpaces: () => spaceManager.listSpaces(),
     activeSpace: () => activePersonalEditor?.getSpace() ?? null,

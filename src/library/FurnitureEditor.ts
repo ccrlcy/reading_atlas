@@ -10,7 +10,8 @@ import {
   type FurniturePlacement,
   type FurnitureType,
   type LibrarySpace,
-  type RoomBounds
+  type RoomBounds,
+  type SpaceLayout
 } from './LibrarySpace';
 import type { LibrarySpaceManager } from './LibrarySpaceManager';
 
@@ -28,6 +29,7 @@ export type EditorListener = (snapshot: EditorStateSnapshot) => void;
 
 export class FurnitureEditor {
   private readonly manager: LibrarySpaceManager;
+  private readonly initialLayout: SpaceLayout | null;
   private space: LibrarySpace;
   private bounds: RoomBounds;
   private placements: FurniturePlacement[] = [];
@@ -37,15 +39,20 @@ export class FurnitureEditor {
   private isDirty = false;
   private readonly listeners = new Set<EditorListener>();
 
-  constructor(manager: LibrarySpaceManager, space: LibrarySpace) {
+  /**
+   * `initialLayout` lets a read-only shared visit (`/?room=<slug>`) render furniture
+   * for a room that is not in local storage. When omitted, the store is used as before.
+   */
+  constructor(manager: LibrarySpaceManager, space: LibrarySpace, initialLayout: SpaceLayout | null = null) {
     this.manager = manager;
     this.space = space;
     this.bounds = getRoomBounds(space.type);
+    this.initialLayout = initialLayout;
     this.reloadFromStore();
   }
 
   reloadFromStore(): void {
-    const layout = this.manager.getLayout(this.space.id);
+    const layout = this.initialLayout ?? this.manager.getLayout(this.space.id);
     const list = layout ? layout.placements.map((p) => ({ ...p })) : [];
     this.placements = list;
     this.savedSnapshot = list.map((p) => ({ ...p }));

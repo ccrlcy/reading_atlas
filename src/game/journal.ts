@@ -146,6 +146,16 @@ export function subscribeJournal(fn: JournalListener): () => void {
   return () => listeners.delete(fn);
 }
 
+/**
+ * Replaces the local journal with a previously exported/backed-up document
+ * (e.g. restored from the anonymous D1 cloud backup). Normalises additively.
+ */
+export function importJournal(raw: unknown): JournalData {
+  const next = normalizeJournal(raw);
+  persist(next);
+  return next;
+}
+
 /* ---------------- quotes & margin notes ---------------- */
 
 export function hasQuote(id: string): boolean {
