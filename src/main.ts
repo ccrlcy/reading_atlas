@@ -121,13 +121,28 @@ function enterPersonalSpace(space: LibrarySpace, editMode: boolean): void {
   exitPersonalSpace();
 
   const editor = new FurnitureEditor(spaceManager, space);
-  const sceneHost = new PersonalLibraryScene(canvas, space, editor);
+  let hud!: LibraryEditorUI;
+  const sceneHost = new PersonalLibraryScene(canvas, space, editor, {
+    onStateChange: (state) => hud?.setCharacterState(state),
+    onPromptChange: (prompt) => hud?.setPrompt(prompt),
+    onInteractFurniture: (target, state) => {
+      if (state === 'INTERACTING' && target.furnitureType === 'bookshelf') {
+        hud?.showToast('서가의 책들을 살펴봅니다. "고전 읽기"로 바로 열 수 있습니다.');
+      } else if (state === 'WRITING' || state === 'READING') {
+        hud?.showToast('책상에 자리 잡았습니다. MY STUDY 또는 고전 읽기를 열 수 있습니다.');
+      }
+    }
+  });
   sceneHost.setEditMode(editMode);
 
-  const hud = new LibraryEditorUI(uiRoot, spaceManager, editor, editMode, {
+  hud = new LibraryEditorUI(uiRoot, spaceManager, editor, editMode, isTouch, {
     onExitToPeabody: () => exitPersonalSpace(),
     onEditModeChange: (editing) => sceneHost.setEditMode(editing),
-    onSpaceMetaUpdated: (updated) => sceneHost.setSpaceMetadata(updated)
+    onSpaceMetaUpdated: (updated) => sceneHost.setSpaceMetadata(updated),
+    onInteractPrompt: () => sceneHost.character.interact(),
+    onJoystickChange: (x, y) => sceneHost.character.setJoystick(x, y),
+    onOpenStudy: () => drawers.open('study'),
+    onOpenReader: () => bookReader.openAt(pickPassage())
   });
 
   activePersonalEditor = editor;
@@ -380,6 +395,12 @@ interface DebugApi {
     listSpaces: () => LibrarySpace[];
     activeSpace: () => LibrarySpace | null;
     editorSnapshot: () => ReturnType<FurnitureEditor['getSnapshot']> | null;
+    characterSnapshot: () => ReturnType<PersonalLibraryScene['character']['getSnapshot']> | null;
+    teleportCharacter: (x: number, z: number, yaw?: number) => void;
+    setCameraAngles: (camYaw: number, camPitch?: number, camDist?: number) => void;
+    interactCharacter: () => boolean;
+    wallOcclusion: () => ReturnType<PersonalLibraryScene['getWallOcclusionState']> | null;
+    readerPose: () => ReturnType<PersonalLibraryScene['reader']['getPose']> | null;
     exit: () => void;
   };
   isTouch: boolean;
@@ -480,6 +501,13 @@ const api: DebugApi = {
     listSpaces: () => spaceManager.listSpaces(),
     activeSpace: () => activePersonalEditor?.getSpace() ?? null,
     editorSnapshot: () => activePersonalEditor?.getSnapshot() ?? null,
+    characterSnapshot: () => activePersonalScene?.character.getSnapshot() ?? null,
+    teleportCharacter: (x: number, z: number, yaw?: number) => activePersonalScene?.character.debugTeleport(x, z, yaw),
+    setCameraAngles: (camYaw: number, camPitch?: number, camDist?: number) =>
+      activePersonalScene?.character.setCameraAngles(camYaw, camPitch, camDist),
+    interactCharacter: () => activePersonalScene?.character.interact() ?? false,
+    wallOcclusion: () => activePersonalScene?.getWallOcclusionState() ?? null,
+    readerPose: () => activePersonalScene?.reader.getPose() ?? null,
     exit: () => exitPersonalSpace()
   },
   isTouch
