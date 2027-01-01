@@ -42,14 +42,41 @@ export interface CharacterPromptInfo {
   id: string;
   label: string;
   labelKo: string;
-  kind: 'sit' | 'desk' | 'bookshelf' | 'stand';
+  kind: 'sit' | 'desk' | 'bookshelf' | 'stand' | 'door';
   target: FurnitureInteractionTarget | null;
+  door?: DoorInteractionTarget | null;
+}
+
+/**
+ * A doorway the character can walk up to and activate with [E] / TAP.
+ * Used for both room doors inside the shared building (입장하기) and the
+ * exit door inside a personal room (나가기).
+ */
+export interface DoorInteractionTarget {
+  id: string;
+  kind: 'enter' | 'exit';
+  /** World XZ of the spot where the prompt appears (in front of the door). */
+  interactX: number;
+  interactZ: number;
+  /** Facing angle toward the door (radians, 0 = +Z). */
+  interactYaw: number;
+  radius: number;
+  label: string;
+  labelKo: string;
 }
 
 export interface CharacterControllerCallbacks {
   onStateChange?: (state: CharacterState, target: FurnitureInteractionTarget | null) => void;
   onPromptChange?: (prompt: CharacterPromptInfo | null) => void;
   onInteractFurniture?: (target: FurnitureInteractionTarget, state: CharacterState) => void;
+  onDoorInteract?: (target: DoorInteractionTarget) => void;
+}
+
+export interface CharacterControllerOptions {
+  /** Set false when the placement list is used only for collision (e.g. shared-building decor). */
+  furnitureInteractions?: boolean;
+  /** Additional static OBB colliders that are not furniture placements (e.g. archway pilasters). */
+  extraColliders?: OrientedCollider[];
 }
 
 export interface CharacterDebugSnapshot {
@@ -73,12 +100,15 @@ export class CharacterController {
   private readonly bounds: RoomBounds;
   private readonly cb: CharacterControllerCallbacks;
 
+  private readonly furnitureInteractionsEnabled: boolean;
+  private readonly extraColliders: OrientedCollider[];
   private colliders: OrientedCollider[] = [];
   private interactions: FurnitureInteractionTarget[] = [];
 
   private enabled = false;
   private state: CharacterState = 'IDLE';
   private activeTarget: FurnitureInteractionTarget | null = null;
+  private doorTarget: DoorInteractionTarget | null = null;
   private currentPrompt: CharacterPromptInfo | null = null;
 
   private px = 0;
@@ -111,13 +141,16 @@ export class CharacterController {
     reader: ReaderCharacter,
     bounds: RoomBounds,
     placements: FurniturePlacement[],
-    callbacks: CharacterControllerCallbacks = {}
+    callbacks: CharacterControllerCallbacks = {},
+    options: CharacterControllerOptions = {}
   ) {
     this.canvas = canvas;
     this.camera = camera;
     this.reader = reader;
     this.bounds = bounds;
     this.cb = callbacks;
+    this.furnitureInteractionsEnabled = options.furnitureInteractions !== false;
+    this.extraColliders = options.extraColliders ? [...options.extraColliders] : [];
 
     this.updateLayout(placements);
     const spawn = resolveLibraryMovement(0, bounds.halfDepth * 0.42, LIBRARY_PLAYER_RADIUS, this.colliders, this.bounds);
@@ -156,8 +189,10 @@ export class CharacterController {
   }
 
   updateLayout(placements: FurniturePlacement[]): void {
-    this.colliders = buildLibraryColliders(placements);
-    this.interactions = buildLibraryInteractions(placements, this.bounds);
+    this.colliders = [...buildLibraryColliders(placements), ...this.extraColliders];
+    this.interactions = this.furnitureInteractionsEnabled
+      ? buildLibraryInteractions(placements, this.bounds)
+      : [];
     if (!isSeatedCharacterState(this.state)) {
       const resolved = resolveLibraryMovement(this.px, this.pz, LIBRARY_PLAYER_RADIUS, this.colliders, this.bounds);
       this.px = resolved.x;
@@ -171,6 +206,28 @@ export class CharacterController {
   setJoystick(x: number, y: number): void {
     this.joyX = Math.max(-1, Math.min(1, x));
     this.joyY = Math.max(-1, Math.min(1, y));
+  }
+
+  /** Sets (or clears) the single doorway prompt this scene offers the character. */
+  setDoorTarget(target: DoorInteractionTarget | null): void {
+    const prevId = this.doorTarget ? `${this.doorTarget.id}:${this.doorTarget.labelKo}` : '';
+    const nextId = target ? `${target.id}:${target.labelKo}` : '';
+    if (prevId === nextId) return;
+    this.doorTarget = target;
+    this.recomputePrompt(true);
+  }
+
+  getDoorTarget(): DoorInteractionTarget | null {
+    return this.doorTarget;
+  }
+
+  private doorDistance(door: DoorInteractionTarget): number {
+    return Math.hypot(door.interactX - this.px, door.interactZ - this.pz);
+  }
+
+  private findNearestDoor(): DoorInteractionTarget | null {
+    if (!this.doorTarget) return null;
+    return this.doorDistance(this.doorTarget) <= this.doorTarget.radius ? this.doorTarget : null;
   }
 
   debugTeleport(x: number, z: number, yaw?: number): void {
@@ -228,6 +285,17 @@ export class CharacterController {
       return true;
     }
     const nearest = findNearestLibraryInteraction(this.interactions, this.px, this.pz);
+    const door = this.findNearestDoor();
+    if (door && (!nearest || this.doorDistance(door) <= Math.hypot(nearest.interactX - this.px, nearest.interactZ - this.pz))) {
+      this.vx = 0;
+      this.vz = 0;
+      this.reader.setLocomotion({ moving: false, speed: 0, stridePhase: this.stridePhase });
+      this.yaw = door.interactYaw;
+      this.targetYaw = door.interactYaw;
+      this.reader.setFacingYaw(this.yaw);
+      this.cb.onDoorInteract?.(door);
+      return true;
+    }
     if (!nearest) return false;
 
     this.vx = 0;
@@ -320,8 +388,8 @@ export class CharacterController {
   }
 
   private setPrompt(next: CharacterPromptInfo | null): void {
-    const prevKey = this.currentPrompt ? `${this.currentPrompt.id}:${this.currentPrompt.kind}` : '';
-    const nextKey = next ? `${next.id}:${next.kind}` : '';
+    const prevKey = this.currentPrompt ? `${this.currentPrompt.id}:${this.currentPrompt.kind}:${this.currentPrompt.labelKo}` : '';
+    const nextKey = next ? `${next.id}:${next.kind}:${next.labelKo}` : '';
     if (prevKey === nextKey) return;
     this.currentPrompt = next;
     this.cb.onPromptChange?.(next);
@@ -343,6 +411,21 @@ export class CharacterController {
       return;
     }
     const nearest = findNearestLibraryInteraction(this.interactions, this.px, this.pz);
+    const door = this.findNearestDoor();
+    const doorCloser =
+      !!door &&
+      (!nearest || this.doorDistance(door) <= Math.hypot(nearest.interactX - this.px, nearest.interactZ - this.pz));
+    if (door && doorCloser) {
+      this.setPrompt({
+        id: door.id,
+        label: door.label,
+        labelKo: door.labelKo,
+        kind: 'door',
+        target: null,
+        door
+      });
+      return;
+    }
     if (!nearest) {
       this.setPrompt(null);
       return;

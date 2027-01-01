@@ -7,6 +7,7 @@ export interface OverlayCallbacks {
   onHide: (hidden: boolean) => void;
   onWalk: (on: boolean) => void;
   onToggleDrawer: (id: string) => void;
+  onBuilding: () => void;
   onSound: () => void;
   onPrompt: () => void;
 }
@@ -83,6 +84,7 @@ export class Overlay {
     this.walkBtn.addEventListener('click', () => this.cb.onWalk(!this.walking));
     this.soundBtn.addEventListener('click', () => this.cb.onSound());
     this.promptEl.addEventListener('click', () => this.cb.onPrompt());
+    root.querySelector<HTMLButtonElement>('#btn-building')!.addEventListener('click', () => this.cb.onBuilding());
 
     root.querySelector<HTMLButtonElement>('[data-action="hide"]')!.addEventListener('click', () => this.cb.onHide(true));
     this.showUiBtn.addEventListener('click', () => this.cb.onHide(false));
@@ -127,6 +129,9 @@ export class Overlay {
           </button>
           <button class="nav-btn" id="btn-library" type="button" data-drawer="library" aria-expanded="false">
             <span class="long">My Library</span><span class="short">Library</span>
+          </button>
+          <button class="nav-btn" id="btn-building" type="button" data-action="building" title="공동 건물 복도 둘러보기">
+            <span class="long">공동 건물</span><span class="short">건물</span>
           </button>
           <button class="nav-btn" id="btn-dossier" type="button" data-drawer="dossier" aria-expanded="false">
             <span class="long">Dossier</span><span class="short">Dossier</span>
