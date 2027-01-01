@@ -19,6 +19,10 @@
   --accent-ink: #f5f3ee;
   --brass: #b88a44;
   --chrome-bg: rgba(250, 248, 243, 0.86);
+  /* editorial paper-mist scrim behind the top-right menu (Day) */
+  --nav-mist-a: rgba(250, 248, 243, 0.95);
+  --nav-mist-b: rgba(247, 245, 240, 0.86);
+  --nav-edge: rgba(222, 219, 212, 0.94);
   --hairline-strong: #c9c5bc;
   /* invisible-edge editorial mist behind the top-left plate (Day) */
   --plate-mist-a: rgba(245, 243, 238, 0.92);
@@ -43,6 +47,9 @@ body[data-theme='dusk'] {
   --accent-ink: #f3f1ec;
   --brass: #d1a963;
   --chrome-bg: rgba(27, 26, 29, 0.84);
+  --nav-mist-a: rgba(30, 29, 32, 0.94);
+  --nav-mist-b: rgba(26, 25, 27, 0.84);
+  --nav-edge: rgba(58, 53, 59, 0.95);
   --hairline-strong: #524b53;
   --plate-mist-a: rgba(26, 25, 27, 0.82);
   --plate-mist-b: rgba(26, 25, 27, 0.5);
@@ -285,7 +292,23 @@ body[data-theme='day'] .plate__sub-en {
   display: flex;
   align-items: center;
   gap: 14px;
+  /* Paper-mist scrim: a hairline strip of translucent travertine paper (Day) /
+     espresso paper (Dusk) so the small mono labels stay crisp over bright
+     windows and dark shelves. Shadow-free, 2px corners — museum-label chrome. */
+  padding: 4px 16px 4px 5px;
+  background: linear-gradient(180deg, var(--nav-mist-a) 0%, var(--nav-mist-b) 100%);
+  border: 1px solid var(--nav-edge);
+  border-radius: 2px;
+  backdrop-filter: blur(10px) saturate(1.04);
+  -webkit-backdrop-filter: blur(10px) saturate(1.04);
   pointer-events: auto;
+}
+
+/* The strip itself is the scrim now — the Walk toggle keeps only its hairline. */
+.top-nav .nav-btn--walk {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .v-rule {
@@ -2449,15 +2472,48 @@ body.is-walking #scene {
   }
 }
 
-@media (max-width: 760px) {
+/* Tablet row (short labels): tighten the mist strip so it never reaches the
+   title plate on narrow landscape/tablet widths. */
+@media (min-width: 761px) and (max-width: 1080px) {
+  .top-nav {
+    gap: 8px;
+    padding: 4px 11px 4px 4px;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 800px) {
   .top-nav {
     gap: 6px;
+    padding: 4px 9px 4px 3px;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 900px) {
+  .plate__sub-en {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  /* Compact vertical index rail at the top-right: a paper-mist hairline strip,
+     right-aligned labels, emerald Walk tab as the rail header. */
+  .top-nav {
+    top: 10px;
+    right: 10px;
+    gap: 4px;
+    padding: 7px 10px 8px 10px;
   }
 
   .top-nav .nav-btn {
     padding: 4px 0;
     font-size: 9px;
     letter-spacing: 0.1em;
+  }
+
+  .top-nav .nav-btn--walk {
+    padding: 5px 8px;
+    margin-bottom: 2px;
+    letter-spacing: 0.16em;
   }
 
   .top-nav .nav-btn .long {
