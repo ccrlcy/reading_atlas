@@ -32,6 +32,35 @@ function formatDate(iso: string): string {
   }
 }
 
+/** Display order of the 3 room themes in MY LIBRARY (matches the preview grid). */
+const THEME_ORDER: SpaceThemeId[] = ['classic-library', 'cozy-reading-room', 'modern-study'];
+
+/**
+ * Real in-app 3D room captures (see scripts/build_theme_previews.py), compressed to
+ * lightweight 520px WebP thumbnails under public/data/theme-previews/.
+ */
+const THEME_PREVIEWS: Record<SpaceThemeId, { file: string; moodKo: string }> = {
+  'classic-library': { file: 'data/theme-previews/classic-library.webp', moodKo: '월넛 원목 · 에메랄드 러그' },
+  'cozy-reading-room': { file: 'data/theme-previews/cozy-reading-room.webp', moodKo: '허니 오크 · 테라코타 러그' },
+  'modern-study': { file: 'data/theme-previews/modern-study.webp', moodKo: '트래버틴 스톤 · 차콜 우드' }
+};
+
+/** 1-tap quick-start copy per theme (button label + starter space names). */
+const QUICK_START: Record<SpaceThemeId, { action: string; standaloneName: string; roomName: string }> = {
+  'classic-library': { action: '클래식 서재 바로 만들기', standaloneName: '나의 클래식 서재', roomName: '클래식 개인 방' },
+  'cozy-reading-room': { action: '코지 리딩 룸 바로 만들기', standaloneName: '나의 코지 리딩 룸', roomName: '코지 리딩 룸 개인 방' },
+  'modern-study': { action: '모던 스터디 바로 만들기', standaloneName: '나의 모던 스터디', roomName: '모던 스터디 개인 방' }
+};
+
+function themePreviewSrc(themeId: SpaceThemeId): string {
+  const meta = THEME_PREVIEWS[themeId] ?? THEME_PREVIEWS['classic-library'];
+  return `${import.meta.env.BASE_URL}${meta.file}`;
+}
+
+function resolveTheme(themeId: string): SpaceThemeId {
+  return (THEME_ORDER as string[]).includes(themeId) ? (themeId as SpaceThemeId) : 'classic-library';
+}
+
 export class LibraryManagerDrawer implements ManagedDrawer {
   readonly id = 'library';
   private readonly el: HTMLElement;
@@ -40,14 +69,21 @@ export class LibraryManagerDrawer implements ManagedDrawer {
   private readonly cb: LibraryManagerCallbacks;
   private openState = false;
   private formMode: 'closed' | 'create' = 'closed';
+  /** Theme selected in the full create form (chosen through the visual thumbnail cards). */
+  private formTheme: SpaceThemeId = 'classic-library';
+  /** Theme selected in the first-run welcome grid (used by the 1-tap quick-start buttons). */
+  private quickTheme: SpaceThemeId = 'classic-library';
+  private quickBusy = false;
 
+  private introSubEl!: HTMLElement;
+  private createRowEl!: HTMLElement;
   private listWrap!: HTMLElement;
   private formWrap!: HTMLElement;
   private formTitleEl!: HTMLElement;
   private nameInput!: HTMLInputElement;
   private descInput!: HTMLTextAreaElement;
   private typeSelect!: HTMLSelectElement;
-  private themeSelect!: HTMLSelectElement;
+  private formThemeGrid!: HTMLElement;
   private visSelect!: HTMLSelectElement;
   private errorEl!: HTMLElement;
 
@@ -64,13 +100,15 @@ export class LibraryManagerDrawer implements ManagedDrawer {
     this.el.innerHTML = this.template();
     root.appendChild(this.el);
 
+    this.introSubEl = this.el.querySelector<HTMLElement>('[data-lib-sub]')!;
+    this.createRowEl = this.el.querySelector<HTMLElement>('[data-lib-create-row]')!;
     this.listWrap = this.el.querySelector<HTMLElement>('[data-lib-lists]')!;
     this.formWrap = this.el.querySelector<HTMLElement>('[data-lib-form]')!;
     this.formTitleEl = this.el.querySelector<HTMLElement>('[data-lib-form-title]')!;
     this.nameInput = this.el.querySelector<HTMLInputElement>('[data-lib-name]')!;
     this.descInput = this.el.querySelector<HTMLTextAreaElement>('[data-lib-desc]')!;
     this.typeSelect = this.el.querySelector<HTMLSelectElement>('[data-lib-type]')!;
-    this.themeSelect = this.el.querySelector<HTMLSelectElement>('[data-lib-theme]')!;
+    this.formThemeGrid = this.el.querySelector<HTMLElement>('[data-lib-form-theme]')!;
     this.visSelect = this.el.querySelector<HTMLSelectElement>('[data-lib-vis]')!;
     this.errorEl = this.el.querySelector<HTMLElement>('[data-lib-error]')!;
 
@@ -80,16 +118,19 @@ export class LibraryManagerDrawer implements ManagedDrawer {
     this.el.querySelector('[data-lib-cancel]')!.addEventListener('click', () => this.closeCreateForm());
     this.el.querySelector('[data-lib-submit]')!.addEventListener('click', () => this.submitCreateForm());
 
+    // Create-form theme cards (visual thumbnail selector)
+    this.formThemeGrid.addEventListener('click', (ev) => {
+      const card = (ev.target as HTMLElement).closest<HTMLElement>('[data-form-theme]');
+      if (!card) return;
+      this.setFormTheme(resolveTheme(card.dataset.formTheme ?? ''));
+    });
+
     this.manager.subscribe(() => {
       if (this.openState) this.renderLists();
     });
   }
 
   private template(): string {
-    const themeOpts = Object.values(SPACE_THEMES)
-      .map((t) => `<option value="${t.id}">${t.name} · ${t.nameKo}</option>`)
-      .join('');
-
     return `
       <div class="dossier__head">
         <span class="dossier__kicker">MY LIBRARY · PERSONAL SPACES</span>
@@ -98,8 +139,8 @@ export class LibraryManagerDrawer implements ManagedDrawer {
       <div class="dossier__body library-drawer__body">
         <div class="lib-head-intro">
           <h2 class="lib-title">나의 개인 도서관</h2>
-          <p class="lib-sub">독립형 개인 도서관과 공동 건물 내 개인 방을 만들고 가구를 배치할 수 있습니다. (로컬 저장 프로토타입 · 서버 동기화 예정)</p>
-          <div class="lib-create-row">
+          <p class="lib-sub" data-lib-sub>독립형 개인 도서관과 공동 건물 내 개인 방을 만들고 가구를 배치할 수 있습니다. (로컬 저장 프로토타입 · 서버 동기화 예정)</p>
+          <div class="lib-create-row" data-lib-create-row>
             <button class="lib-btn lib-btn--primary" type="button" data-new-standalone>+ 새 도서관 만들기</button>
             <button class="lib-btn" type="button" data-new-room>+ 새 개인 방 만들기</button>
           </div>
@@ -113,18 +154,16 @@ export class LibraryManagerDrawer implements ManagedDrawer {
             <span>공간 이름 *</span>
             <input type="text" maxlength="48" placeholder="예: 새벽의 서재" data-lib-name />
           </label>
-          <div class="lib-field-grid">
-            <label class="lib-field">
-              <span>공간 유형 *</span>
-              <select data-lib-type>
-                <option value="standalone">독립형 개인 도서관</option>
-                <option value="room">공동 건물 내 개인 방</option>
-              </select>
-            </label>
-            <label class="lib-field">
-              <span>기본 테마</span>
-              <select data-lib-theme>${themeOpts}</select>
-            </label>
+          <label class="lib-field">
+            <span>공간 유형 *</span>
+            <select data-lib-type>
+              <option value="standalone">독립형 개인 도서관</option>
+              <option value="room">공동 건물 내 개인 방</option>
+            </select>
+          </label>
+          <div class="lib-field">
+            <span>기본 테마</span>
+            <div class="lib-theme-grid" data-lib-form-theme role="radiogroup" aria-label="기본 테마 선택"></div>
           </div>
           <label class="lib-field">
             <span>공개 범위 (프로토타입)</span>
@@ -150,13 +189,44 @@ export class LibraryManagerDrawer implements ManagedDrawer {
     `;
   }
 
-  private openCreateForm(type: SpaceType): void {
+  /** Visual theme thumbnail cards — used by both the welcome grid and the create form. */
+  private themeCardsHtml(mode: 'quick' | 'form', selected: SpaceThemeId): string {
+    const attr = mode === 'form' ? 'data-form-theme' : 'data-quick-theme';
+    return THEME_ORDER.map((id) => {
+      const theme = SPACE_THEMES[id];
+      const preview = THEME_PREVIEWS[id];
+      const isSelected = id === selected;
+      return `
+        <button class="lib-theme-card${isSelected ? ' is-selected' : ''}" type="button" role="radio" aria-checked="${isSelected ? 'true' : 'false'}" data-theme-id="${id}" ${attr}="${id}">
+          <span class="lib-theme-card__media"><img src="${themePreviewSrc(id)}" alt="${escapeHtml(theme.name)} 3D 테마 미리보기" width="520" height="266" decoding="async" /></span>
+          <span class="lib-theme-card__name">${escapeHtml(theme.name.toUpperCase())}</span>
+          <span class="lib-theme-card__mood">${escapeHtml(preview.moodKo)}</span>
+        </button>
+      `;
+    }).join('');
+  }
+
+  private setFormTheme(themeId: SpaceThemeId): void {
+    this.formTheme = themeId;
+    this.formThemeGrid.querySelectorAll<HTMLElement>('.lib-theme-card').forEach((card) => {
+      const on = card.dataset.themeId === themeId;
+      card.classList.toggle('is-selected', on);
+      card.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+  }
+
+  private renderFormThemeGrid(): void {
+    this.formThemeGrid.innerHTML = this.themeCardsHtml('form', this.formTheme);
+  }
+
+  private openCreateForm(type: SpaceType, themeId?: SpaceThemeId): void {
     this.formMode = 'create';
     this.formTitleEl.textContent = type === 'room' ? '새 개인 방 만들기 (공동 건물 내)' : '새 독립형 개인 도서관 만들기';
     this.typeSelect.value = type;
     this.nameInput.value = '';
     this.descInput.value = '';
-    this.themeSelect.value = type === 'room' ? 'cozy-reading-room' : 'classic-library';
+    this.formTheme = themeId ?? (type === 'room' ? 'cozy-reading-room' : 'classic-library');
+    this.renderFormThemeGrid();
     this.visSelect.value = 'PRIVATE';
     this.errorEl.hidden = true;
     this.formWrap.hidden = false;
@@ -189,7 +259,7 @@ export class LibraryManagerDrawer implements ManagedDrawer {
       type: (this.typeSelect.value === 'room' ? 'room' : 'standalone') as SpaceType,
       name,
       description: this.descInput.value.trim(),
-      themeId: this.themeSelect.value as SpaceThemeId,
+      themeId: this.formTheme,
       visibility: this.visSelect.value as SpaceVisibility
     };
 
@@ -200,26 +270,106 @@ export class LibraryManagerDrawer implements ManagedDrawer {
     void space;
   }
 
+  /**
+   * 1-tap quick start: creates a starter space (default starter furniture layout from
+   * LibrarySpaceFactory, saved to reading_atlas_spaces_v1) with the selected theme and
+   * enters it immediately — no form hurdle.
+   */
+  private quickCreate(type: SpaceType): void {
+    if (this.quickBusy) return;
+    this.quickBusy = true;
+    window.setTimeout(() => {
+      this.quickBusy = false;
+    }, 800);
+
+    const themeId = this.quickTheme;
+    const theme = SPACE_THEMES[themeId];
+    const copy = QUICK_START[themeId];
+    const input: CreateSpaceInput = {
+      type,
+      name: type === 'room' ? copy.roomName : copy.standaloneName,
+      description: theme.descriptionKo,
+      themeId,
+      visibility: 'PRIVATE'
+    };
+    const { space } = this.manager.createSpace(input);
+    this.closeCreateForm();
+    this.drawers.close();
+    this.cb.onEnterSpace(space, false);
+  }
+
+  private renderWelcome(): string {
+    return `
+      <section class="lib-welcome" data-lib-welcome>
+        <p class="lib-welcome__lead">내 서재를 만들면 3D로 꾸미고, 책장에서 고전 28권을 바로 꺼내 읽을 수 있어요.</p>
+        <div class="lib-welcome__step">
+          <span class="lib-welcome__label">01 · 서재 분위기 고르기</span>
+          <div class="lib-theme-grid" data-quick-theme-grid role="radiogroup" aria-label="서재 테마 선택">
+            ${this.themeCardsHtml('quick', this.quickTheme)}
+          </div>
+        </div>
+        <div class="lib-welcome__step">
+          <span class="lib-welcome__label">02 · 바로 시작하기</span>
+          <div class="lib-quick-actions">
+            <button class="lib-btn lib-btn--primary lib-quick-btn lib-quick-btn--main" type="button" data-quick-standalone>
+              <span data-quick-standalone-label>${escapeHtml(QUICK_START[this.quickTheme].action)}</span>
+            </button>
+            <button class="lib-btn lib-quick-btn" type="button" data-quick-room>공동 건물 개인 방 바로 만들기</button>
+            <button class="lib-btn lib-quick-btn lib-quick-btn--form" type="button" data-quick-form>직접 설정해서 만들기</button>
+          </div>
+        </div>
+        <p class="lib-welcome__note">만든 서재는 이 기기에 자동 저장되고, 언제든 테마와 가구를 바꿀 수 있어요. 책장에서 고전 28권을 바로 꺼내 읽어 보세요.</p>
+      </section>
+    `;
+  }
+
+  private bindWelcome(): void {
+    const grid = this.listWrap.querySelector<HTMLElement>('[data-quick-theme-grid]');
+    grid?.addEventListener('click', (ev) => {
+      const card = (ev.target as HTMLElement).closest<HTMLElement>('[data-quick-theme]');
+      if (!card) return;
+      const next = resolveTheme(card.dataset.quickTheme ?? '');
+      this.quickTheme = next;
+      grid.querySelectorAll<HTMLElement>('.lib-theme-card').forEach((c) => {
+        const on = c.dataset.themeId === next;
+        c.classList.toggle('is-selected', on);
+        c.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+      const label = this.listWrap.querySelector<HTMLElement>('[data-quick-standalone-label]');
+      if (label) label.textContent = QUICK_START[next].action;
+    });
+
+    this.listWrap.querySelector('[data-quick-standalone]')?.addEventListener('click', () => this.quickCreate('standalone'));
+    this.listWrap.querySelector('[data-quick-room]')?.addEventListener('click', () => this.quickCreate('room'));
+    this.listWrap.querySelector('[data-quick-form]')?.addEventListener('click', () => this.openCreateForm('standalone', this.quickTheme));
+  }
+
   private renderSpaceCard(space: LibrarySpace): string {
     const vis = getVisibilityMeta(space.visibility);
-    const theme = SPACE_THEMES[space.themeId];
+    const themeId = resolveTheme(space.themeId);
+    const theme = SPACE_THEMES[themeId];
     const typeLabel = space.type === 'room' ? '공동 건물 개인 방' : '독립형 도서관';
     return `
       <article class="lib-card" data-space-id="${escapeHtml(space.id)}">
-        <div class="lib-card__top">
-          <div class="lib-card__badges">
-            <span class="lib-badge">${typeLabel}</span>
-            <span class="lib-badge lib-badge--vis">${vis.id} · ${vis.badgeKo}</span>
-          </div>
-          <span class="lib-date">${formatDate(space.updatedAt)}</span>
+        <div class="lib-card__media">
+          <img src="${themePreviewSrc(themeId)}" alt="${escapeHtml(theme.name)} 테마 미리보기" width="520" height="266" loading="lazy" decoding="async" />
         </div>
-        <h4 class="lib-card__name">${escapeHtml(space.name)}</h4>
-        ${space.description ? `<p class="lib-card__desc">${escapeHtml(space.description)}</p>` : ''}
-        <div class="lib-card__meta">테마: ${escapeHtml(theme.name)}</div>
-        <div class="lib-card__actions">
-          <button class="lib-btn lib-btn--primary" type="button" data-enter-space="${escapeHtml(space.id)}">입장</button>
-          <button class="lib-btn" type="button" data-edit-space="${escapeHtml(space.id)}">편집</button>
-          <button class="lib-btn lib-btn--danger" type="button" data-delete-space="${escapeHtml(space.id)}">삭제</button>
+        <div class="lib-card__body">
+          <div class="lib-card__top">
+            <div class="lib-card__badges">
+              <span class="lib-badge">${typeLabel}</span>
+              <span class="lib-badge lib-badge--vis">${vis.id} · ${vis.badgeKo}</span>
+            </div>
+            <span class="lib-date">${formatDate(space.updatedAt)}</span>
+          </div>
+          <h4 class="lib-card__name">${escapeHtml(space.name)}</h4>
+          ${space.description ? `<p class="lib-card__desc">${escapeHtml(space.description)}</p>` : ''}
+          <div class="lib-card__meta">테마: ${escapeHtml(theme.name)}</div>
+          <div class="lib-card__actions">
+            <button class="lib-btn lib-btn--primary" type="button" data-enter-space="${escapeHtml(space.id)}">입장</button>
+            <button class="lib-btn" type="button" data-edit-space="${escapeHtml(space.id)}">편집</button>
+            <button class="lib-btn lib-btn--danger" type="button" data-delete-space="${escapeHtml(space.id)}">삭제</button>
+          </div>
         </div>
       </article>
     `;
@@ -228,6 +378,17 @@ export class LibraryManagerDrawer implements ManagedDrawer {
   private renderLists(): void {
     const standalone = this.manager.listSpaces('standalone');
     const rooms = this.manager.listSpaces('room');
+    const isEmpty = standalone.length === 0 && rooms.length === 0;
+
+    // First run: welcome card replaces the bare empty lists + duplicate header buttons.
+    this.introSubEl.hidden = isEmpty;
+    this.createRowEl.hidden = isEmpty;
+
+    if (isEmpty) {
+      this.listWrap.innerHTML = this.renderWelcome();
+      this.bindWelcome();
+      return;
+    }
 
     this.listWrap.innerHTML = `
       <section class="lib-section">
