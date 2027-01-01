@@ -14,13 +14,21 @@ import { buildPeabodyAnchors } from './game/anchors';
 import { LocalPresenceBus, PresenceHalo, type GreetingKind } from './game/social';
 import { QUOTES } from './game/quotes';
 import * as journal from './game/journal';
-import type { LibrarySpace } from './library/LibrarySpace';
+import type { LibrarySpace, SpaceVisibility } from './library/LibrarySpace';
 import { LibrarySpaceManager } from './library/LibrarySpaceManager';
 import { FurnitureEditor } from './library/FurnitureEditor';
 import { canViewSpace } from './library/SpacePermissions';
-import { PersonalLibraryScene } from './scene/PersonalLibraryScene';
+import { getRoomBounds } from './library/LibrarySpace';
+import { PersonalLibraryScene, getRoomExitDoorTarget, type PersonalLibrarySceneOptions } from './scene/PersonalLibraryScene';
 import { LibraryManagerDrawer } from './ui/libraryManager';
 import { LibraryEditorUI } from './ui/libraryEditor';
+import { BuildingRoomRegistry, type RoomDoorAssignment } from './building/BuildingRoomRegistry';
+import { DEFAULT_SHARED_BUILDING_ID, getSharedBuilding } from './building/SharedBuilding';
+import { getRoomEntryView } from './building/BuildingLayout';
+import { SharedBuildingScene } from './scene/SharedBuildingScene';
+import { BuildingHud } from './ui/buildingHud';
+import type { CharacterPromptInfo } from './character/CharacterController';
+import type { CharacterState } from './character/CharacterState';
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
@@ -75,6 +83,7 @@ overlay = new Overlay(uiRoot, {
   onHide: (hidden) => handleHideUi(hidden),
   onWalk: (on) => setWalking(on),
   onToggleDrawer: (id) => drawers.toggle(id),
+  onBuilding: () => enterSharedBuilding(),
   onSound: () => void handleSound(),
   onPrompt: () => handlePrompt()
 });
@@ -99,44 +108,194 @@ atlasDrawer = new AtlasDrawer(uiRoot, drawers, {
 });
 
 const spaceManager = new LibrarySpaceManager();
+const buildingRegistry = new BuildingRoomRegistry(spaceManager, DEFAULT_SHARED_BUILDING_ID);
 let activePersonalScene: PersonalLibraryScene | null = null;
 let activePersonalEditor: FurnitureEditor | null = null;
 let activePersonalUi: LibraryEditorUI | null = null;
+let personalReturnSlotIndex: number | null = null;
+let personalReturnSpaceId: string | null = null;
+let buildingScene: SharedBuildingScene | null = null;
+let buildingHud: BuildingHud | null = null;
 
-function exitPersonalSpace(): void {
-  peabody.setExternalScene(null);
+function teardownPersonalSpace(): void {
   activePersonalUi?.dispose();
   activePersonalScene?.dispose();
   activePersonalUi = null;
   activePersonalScene = null;
   activePersonalEditor = null;
   document.body.classList.remove('in-personal-library');
+}
+
+/** Back to the Peabody atrium (standalone libraries / leaving the shared building). */
+function exitPersonalSpace(): void {
+  teardownPersonalSpace();
+  personalReturnSlotIndex = null;
+  personalReturnSpaceId = null;
+  buildingScene?.cancelTransition();
+  buildingScene?.character.setEnabled(false);
+  document.body.classList.remove('in-shared-building');
+  peabody.setExternalScene(null);
   syncJoystick();
 }
 
-function enterPersonalSpace(space: LibrarySpace, editMode: boolean): void {
+function ensureBuildingHud(): BuildingHud {
+  if (buildingHud) return buildingHud;
+  buildingHud = new BuildingHud(uiRoot, isTouch, {
+    onExitToPeabody: () => exitSharedBuilding(),
+    onInteractPrompt: () => buildingScene?.character.interact(),
+    onJoystickChange: (x, y) => buildingScene?.character.setJoystick(x, y)
+  });
+  buildingHud.setBuilding(getSharedBuilding(DEFAULT_SHARED_BUILDING_ID));
+  return buildingHud;
+}
+
+function ensureBuildingScene(): SharedBuildingScene {
+  if (buildingScene) return buildingScene;
+  const building = getSharedBuilding(DEFAULT_SHARED_BUILDING_ID);
+  buildingScene = new SharedBuildingScene(canvas, building, buildingRegistry, {
+    onPromptChange: (prompt) => buildingHud?.setPrompt(prompt),
+    onZoneChange: (zone) => buildingHud?.setZone(zone),
+    onDoorFocusChange: (focus) => buildingHud?.setDoorFocus(focus),
+    onRegistryChange: (snap, prev) => {
+      buildingHud?.setRegistry(snap);
+      if (prev !== null && prev !== snap.assignedCount) {
+        buildingHud?.showToast(
+          prev < snap.assignedCount
+            ? `새 개인 방이 배정되었습니다 — 복도 문 ${snap.assignedCount}개`
+            : `개인 방이 정리되었습니다 — 복도 문 ${snap.assignedCount}개`
+        );
+      }
+    },
+    onEnterRoom: (assignment) => enterRoomFromBuilding(assignment)
+  });
+  return buildingScene;
+}
+
+function mountBuildingExternalScene(): void {
+  const sceneHost = ensureBuildingScene();
+  peabody.setExternalScene({
+    scene: sceneHost.scene,
+    camera: sceneHost.camera,
+    onUpdate: (dt) => sceneHost.update(dt),
+    onResize: (w, h) => sceneHost.resize(w, h)
+  });
+}
+
+/** 공동 건물 entry: lobby spawn, or directly outside a given room's door. */
+function enterSharedBuilding(spaceId?: string | null): void {
+  if (explore.active) exitWalk(false);
+  drawers.close();
+  if (activePersonalScene) {
+    teardownPersonalSpace();
+    document.body.classList.remove('in-personal-library');
+  }
+  personalReturnSlotIndex = null;
+  personalReturnSpaceId = null;
+
+  const hud = ensureBuildingHud();
+  const sceneHost = ensureBuildingScene();
+  joystick.setVisible(false);
+  document.body.classList.add('in-shared-building');
+  hud.setRegistry(buildingRegistry.getSnapshot());
+  hud.setPrompt(null);
+  hud.setDoorFocus(null);
+
+  const slotIndex = spaceId ? buildingRegistry.getAssignmentForSpace(spaceId)?.slotIndex ?? null : null;
+  if (slotIndex !== null) sceneHost.resumeAtSlot(slotIndex);
+  else sceneHost.resetToLobby();
+
+  mountBuildingExternalScene();
+}
+
+function exitSharedBuilding(): void {
+  buildingScene?.cancelTransition();
+  buildingScene?.character.setEnabled(false);
+  buildingHud?.setPrompt(null);
+  buildingHud?.setDoorFocus(null);
+  document.body.classList.remove('in-shared-building');
+  peabody.setExternalScene(null);
+  syncJoystick();
+}
+
+function enterRoomFromBuilding(assignment: RoomDoorAssignment): void {
+  enterPersonalSpace(assignment.space, false, assignment.slotIndex);
+}
+
+/** Exit door / back button inside a building room: return to the corridor outside its door. */
+function exitPersonalToBuilding(): void {
+  const slotIndex =
+    personalReturnSlotIndex ??
+    (personalReturnSpaceId
+      ? buildingRegistry.getAssignmentForSpace(personalReturnSpaceId)?.slotIndex ?? null
+      : null);
+  teardownPersonalSpace();
+  personalReturnSlotIndex = null;
+  personalReturnSpaceId = null;
+
+  const hud = ensureBuildingHud();
+  const sceneHost = ensureBuildingScene();
+  document.body.classList.remove('in-personal-library');
+  document.body.classList.add('in-shared-building');
+  hud.setRegistry(buildingRegistry.getSnapshot());
+  hud.setPrompt(null);
+  if (slotIndex !== null) sceneHost.resumeAtSlot(slotIndex);
+  else sceneHost.resetToLobby();
+  mountBuildingExternalScene();
+}
+
+function enterPersonalSpace(space: LibrarySpace, editMode: boolean, fromBuildingSlotIndex: number | null = null): void {
   if (!canViewSpace(space, spaceManager.getOwnerId())) return;
   if (explore.active) exitWalk(false);
   drawers.close();
-  exitPersonalSpace();
+  teardownPersonalSpace();
+  buildingScene?.cancelTransition();
+  buildingScene?.character.setEnabled(false);
+  document.body.classList.remove('in-shared-building');
+
+  const isBuildingRoom = space.type === 'room';
+  personalReturnSpaceId = isBuildingRoom ? space.id : null;
+  personalReturnSlotIndex = isBuildingRoom
+    ? fromBuildingSlotIndex ?? buildingRegistry.getAssignmentForSpace(space.id)?.slotIndex ?? null
+    : null;
 
   const editor = new FurnitureEditor(spaceManager, space);
   let hud!: LibraryEditorUI;
-  const sceneHost = new PersonalLibraryScene(canvas, space, editor, {
-    onStateChange: (state) => hud?.setCharacterState(state),
-    onPromptChange: (prompt) => hud?.setPrompt(prompt),
-    onInteractFurniture: (target, state) => {
-      if (state === 'INTERACTING' && target.furnitureType === 'bookshelf') {
-        hud?.showToast('서가의 책들을 살펴봅니다. "고전 읽기"로 바로 열 수 있습니다.');
-      } else if (state === 'WRITING' || state === 'READING') {
-        hud?.showToast('책상에 자리 잡았습니다. MY STUDY 또는 고전 읽기를 열 수 있습니다.');
+  // PersonalLibraryScene emits its first prompt/state during construction (before the HUD
+  // exists), so buffer them and flush once the HUD is mounted.
+  let pendingPrompt: CharacterPromptInfo | null = null;
+  let pendingState: CharacterState | null = null;
+  const sceneOptions: PersonalLibrarySceneOptions = {
+    exitDoor: isBuildingRoom ? getRoomExitDoorTarget(space) : null,
+    spawn: getRoomEntryView(space.type, getRoomBounds(space.type))
+  };
+  const sceneHost = new PersonalLibraryScene(
+    canvas,
+    space,
+    editor,
+    {
+      onStateChange: (state) => (hud ? hud.setCharacterState(state) : (pendingState = state)),
+      onPromptChange: (prompt) => (hud ? hud.setPrompt(prompt) : (pendingPrompt = prompt)),
+      onDoorInteract: () => {
+        if (isBuildingRoom) exitPersonalToBuilding();
+      },
+      onInteractFurniture: (target, state) => {
+        if (state === 'INTERACTING' && target.furnitureType === 'bookshelf') {
+          hud?.showToast('서가의 책들을 살펴봅니다. "고전 읽기"로 바로 열 수 있습니다.');
+        } else if (state === 'WRITING' || state === 'READING') {
+          hud?.showToast('책상에 자리 잡았습니다. MY STUDY 또는 고전 읽기를 열 수 있습니다.');
+        }
       }
-    }
-  });
+    },
+    sceneOptions
+  );
   sceneHost.setEditMode(editMode);
 
   hud = new LibraryEditorUI(uiRoot, spaceManager, editor, editMode, isTouch, {
-    onExitToPeabody: () => exitPersonalSpace(),
+    onExitToPeabody: () => {
+      if (isBuildingRoom) exitPersonalToBuilding();
+      else exitPersonalSpace();
+    },
+    backLabel: isBuildingRoom ? '공동 건물 복도' : '피바디 도서관',
     onEditModeChange: (editing) => sceneHost.setEditMode(editing),
     onSpaceMetaUpdated: (updated) => sceneHost.setSpaceMetadata(updated),
     onInteractPrompt: () => sceneHost.character.interact(),
@@ -144,6 +303,8 @@ function enterPersonalSpace(space: LibrarySpace, editMode: boolean): void {
     onOpenStudy: () => drawers.open('study'),
     onOpenReader: () => bookReader.openAt(pickPassage())
   });
+  if (pendingState) hud.setCharacterState(pendingState);
+  hud.setPrompt(editMode ? null : pendingPrompt);
 
   activePersonalEditor = editor;
   activePersonalScene = sceneHost;
@@ -403,6 +564,27 @@ interface DebugApi {
     readerPose: () => ReturnType<PersonalLibraryScene['reader']['getPose']> | null;
     exit: () => void;
   };
+  building: {
+    enter: (spaceId?: string | null) => void;
+    exit: () => void;
+    state: () => ReturnType<SharedBuildingScene['getState']> | null;
+    snapshot: () => {
+      buildingId: string;
+      assignedCount: number;
+      totalRooms: number;
+      overflow: number;
+      rooms: Array<{ roomNumber: string; slotId: string; spaceId: string; spaceName: string; visibility: string; canEnter: boolean; ownerLabel: string }>;
+      emptySlots: string[];
+    };
+    teleport: (x: number, z: number, yaw?: number) => void;
+    setCameraAngles: (camYaw: number, camPitch?: number, camDist?: number) => void;
+    interact: () => boolean;
+    toast: (text: string) => void;
+    hud: () => Record<string, unknown> | null;
+    activeRoomSpaceId: () => string | null;
+    createRoom: (name: string, visibility?: SpaceVisibility) => string;
+    deleteSpace: (spaceId: string) => boolean;
+  };
   isTouch: boolean;
 }
 
@@ -509,6 +691,40 @@ const api: DebugApi = {
     wallOcclusion: () => activePersonalScene?.getWallOcclusionState() ?? null,
     readerPose: () => activePersonalScene?.reader.getPose() ?? null,
     exit: () => exitPersonalSpace()
+  },
+  building: {
+    enter: (spaceId) => enterSharedBuilding(spaceId),
+    exit: () => exitSharedBuilding(),
+    state: () => buildingScene?.getState() ?? null,
+    snapshot: () => {
+      const snap = buildingRegistry.getSnapshot();
+      return {
+        buildingId: snap.buildingId,
+        assignedCount: snap.assignedCount,
+        totalRooms: snap.totalRooms,
+        overflow: snap.overflow.length,
+        rooms: snap.rooms.map((r) => ({
+          roomNumber: r.roomNumber,
+          slotId: r.slot.id,
+          spaceId: r.space.id,
+          spaceName: r.space.name,
+          visibility: r.visibilityId,
+          canEnter: r.canEnter,
+          ownerLabel: r.ownerLabel
+        })),
+        emptySlots: snap.slots.filter((s) => !snap.assignments[s.index]).map((s) => s.roomNumber)
+      };
+    },
+    teleport: (x, z, yaw) => buildingScene?.character.debugTeleport(x, z, yaw),
+    setCameraAngles: (camYaw, camPitch, camDist) =>
+      buildingScene?.character.setCameraAngles(camYaw, camPitch, camDist),
+    interact: () => buildingScene?.character.interact() ?? false,
+    toast: (text) => buildingHud?.showToast(text),
+    hud: () => buildingHud?.getDebugInfo() ?? null,
+    activeRoomSpaceId: () => activePersonalEditor?.getSpace().id ?? null,
+    createRoom: (name, visibility = 'PRIVATE') =>
+      spaceManager.createSpace({ type: 'room', name, visibility }).space.id,
+    deleteSpace: (spaceId) => spaceManager.deleteSpace(spaceId)
   },
   isTouch
 };

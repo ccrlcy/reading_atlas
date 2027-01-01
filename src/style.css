@@ -3157,12 +3157,17 @@ body.in-personal-library #chrome {
 .pl-toast {
   position: fixed;
   left: 50%;
-  bottom: 66px;
+  /* Sits clear above the study action buttons ([data-pl-study-actions] at bottom 74px,
+     ~34px tall) so the dark toast never hides "고전 읽기 / MY STUDY 열기". */
+  bottom: max(122px, calc(env(safe-area-inset-bottom) + 100px));
   transform: translateX(-50%);
+  max-width: min(360px, calc(100vw - 32px));
   padding: 8px 14px;
   background: var(--ink);
   color: var(--canvas);
   font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
   pointer-events: none;
   z-index: 20;
 }
@@ -3213,7 +3218,12 @@ body.in-personal-library #chrome {
   bottom: max(74px, calc(env(safe-area-inset-bottom) + 52px));
   transform: translateX(-50%);
   display: flex;
-  gap: 8px;
+  gap: 4px;
+  padding: 4px;
+  /* Crisp paper-mist pill backing so the study actions stay legible over 3D */
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  box-shadow: 0 4px 14px rgba(20, 16, 12, 0.1);
   z-index: 42;
 }
 
@@ -3221,7 +3231,301 @@ body.in-personal-library #chrome {
   display: none;
 }
 
+.pl-study-actions .nav-btn {
+  padding: 6px 10px;
+  border-bottom: none;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--ink);
+}
+
+.pl-study-actions .nav-btn:hover {
+  border-bottom: none;
+  color: var(--accent);
+  background: rgba(30, 77, 59, 0.07);
+}
+
 .pl-joystick-root {
   pointer-events: auto;
   z-index: 41;
+}
+
+/* ================================================================== */
+/* Shared Building exploration (corridor · doors · room plaques)       */
+/* ================================================================== */
+
+body.in-shared-building #chrome {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.bld-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  display: none;
+}
+
+body.in-shared-building .bld-hud {
+  display: block;
+}
+
+.bld-top {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) 16px 10px;
+  background: var(--nav-mist-a);
+  border-bottom: 1px solid var(--rule);
+  flex-wrap: wrap;
+}
+
+.bld-top__kicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.bld-top__title {
+  margin: 2px 0 0;
+  font-family: var(--font-ko-serif);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.bld-top__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bld-zone {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+
+.bld-zone__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.bld-zone__en {
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Bottom-centre stack: plaque card → prompt chip → toast (flex column, never overlapping) */
+.bld-stack {
+  position: absolute;
+  left: 50%;
+  bottom: max(28px, calc(env(safe-area-inset-bottom) + 8px));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+}
+
+.bld-door-card {
+  pointer-events: auto;
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  padding: 10px 14px 10px 10px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--brass);
+  box-shadow: 0 6px 18px rgba(20, 16, 12, 0.1);
+  max-width: min(430px, calc(100vw - 24px));
+}
+
+.bld-door-card[hidden] {
+  display: none;
+}
+
+.bld-door-card.is-locked {
+  border-left-color: var(--muted);
+}
+
+.bld-door-card.is-empty {
+  border-left-color: var(--rule);
+}
+
+.bld-door-card__num {
+  min-width: 54px;
+  display: grid;
+  place-items: center;
+  padding: 4px 8px;
+  background: rgba(184, 138, 68, 0.12);
+  border: 1px solid rgba(184, 138, 68, 0.45);
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+}
+
+.bld-door-card.is-empty .bld-door-card__num {
+  color: var(--muted);
+  background: transparent;
+  border-color: var(--rule);
+}
+
+.bld-door-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+
+.bld-door-card__kicker {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.bld-door-card__name {
+  font-family: var(--font-ko-serif);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  max-width: 290px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bld-door-card__meta {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+/* Inside the stack the prompt chip flows normally instead of floating. */
+.bld-prompt {
+  pointer-events: auto;
+  position: static;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  transform: none;
+  animation: none;
+  max-width: none;
+}
+
+.bld-prompt[hidden] {
+  display: none;
+}
+
+.bld-toast {
+  pointer-events: none;
+  padding: 8px 14px;
+  background: var(--ink);
+  color: var(--canvas);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  max-width: min(360px, calc(100vw - 24px));
+}
+
+.bld-toast[hidden] {
+  display: none;
+}
+
+.bld-joystick-root {
+  position: absolute;
+  pointer-events: auto;
+  z-index: 46;
+}
+
+@media (max-width: 760px) {
+  .bld-top {
+    padding: max(10px, env(safe-area-inset-top)) 12px 9px;
+    gap: 6px;
+  }
+
+  .bld-top__kicker {
+    font-size: 8px;
+    letter-spacing: 0.06em;
+  }
+
+  .bld-top__title {
+    font-size: 14px;
+  }
+
+  .bld-top__count {
+    display: none;
+  }
+
+  .bld-zone {
+    padding: 4px 7px;
+    font-size: 9px;
+    letter-spacing: 0.04em;
+  }
+
+  .bld-zone__en {
+    display: none;
+  }
+
+  /* Keep the stack clear of the bottom-left joystick (left 16px, 104px wide). */
+  .bld-stack {
+    left: 130px;
+    right: 12px;
+    bottom: max(18px, env(safe-area-inset-bottom));
+    transform: none;
+    align-items: stretch;
+    width: auto;
+    max-width: none;
+  }
+
+  .bld-door-card {
+    padding: 8px 10px 8px 8px;
+    gap: 9px;
+    max-width: none;
+  }
+
+  .bld-door-card__num {
+    min-width: 44px;
+    font-size: 15px;
+  }
+
+  .bld-door-card__name {
+    font-size: 13.5px;
+    max-width: none;
+  }
+
+  .bld-prompt {
+    justify-content: center;
+    padding: 8px 10px 8px 8px;
+    font-size: 12px;
+  }
+
+  .bld-toast {
+    max-width: none;
+  }
 }

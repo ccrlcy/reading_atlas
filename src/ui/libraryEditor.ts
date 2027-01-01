@@ -16,6 +16,8 @@ import { VirtualJoystick } from './joystick';
 
 export interface LibraryEditorCallbacks {
   onExitToPeabody: () => void;
+  /** Label for the top-right back button (defaults to '피바디 도서관'). */
+  backLabel?: string;
   onEditModeChange: (editing: boolean) => void;
   onSpaceMetaUpdated: (space: LibrarySpace) => void;
   onInteractPrompt?: () => void;
@@ -193,7 +195,7 @@ export class LibraryEditorUI {
           <button class="nav-btn" type="button" data-pl-theme>Classic Library</button>
           <button class="nav-btn" type="button" data-pl-vis>PRIVATE</button>
           <button class="nav-btn nav-btn--walk" type="button" data-pl-edit-toggle>편집</button>
-          <button class="nav-btn" type="button" data-pl-exit>피바디 도서관</button>
+          <button class="nav-btn" type="button" data-pl-exit>${this.cb.backLabel ?? '피바디 도서관'}</button>
         </div>
       </header>
 

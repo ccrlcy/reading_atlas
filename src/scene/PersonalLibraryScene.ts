@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   CharacterController,
-  type CharacterControllerCallbacks
+  type CharacterControllerCallbacks,
+  type DoorInteractionTarget
 } from '../character/CharacterController';
 import type { FurnitureEditor } from '../library/FurnitureEditor';
+import { makeExitSignMaterial } from '../building/BuildingMaterials';
 import {
   SPACE_THEMES,
   getRoomBounds,
@@ -24,6 +26,40 @@ interface WallSegment {
   materials: THREE.MeshStandardMaterial[];
   currentOpacity: number;
   targetOpacity: number;
+}
+
+export interface PersonalLibrarySceneOptions {
+  /** Doorway the character can activate to leave the room (건물 방 → 복도). */
+  exitDoor?: DoorInteractionTarget | null;
+  /** Where to place the character on entry (defaults to the existing south-centre spawn). */
+  spawn?: {
+    x: number;
+    z: number;
+    yaw?: number;
+    camYaw?: number;
+    camPitch?: number;
+    camDistance?: number;
+  } | null;
+}
+
+/**
+ * Exit-door interaction target for a personal room: the west-wall door already built
+ * in `buildRoomShell`. Standing within 1.3 m opens the [E] 나가기 / TAP 나가기 prompt.
+ */
+export function getRoomExitDoorTarget(space: LibrarySpace): DoorInteractionTarget | null {
+  if (space.type !== 'room') return null;
+  const bounds = getRoomBounds(space.type);
+  const doorZ = bounds.halfDepth * 0.48;
+  return {
+    id: 'exit_door',
+    kind: 'exit',
+    interactX: -bounds.halfWidth + 1.05,
+    interactZ: doorZ,
+    interactYaw: -Math.PI / 2,
+    radius: 1.3,
+    label: 'Exit to Corridor',
+    labelKo: '나가기'
+  };
 }
 
 export class PersonalLibraryScene {
@@ -65,7 +101,8 @@ export class PersonalLibraryScene {
     canvas: HTMLCanvasElement,
     space: LibrarySpace,
     editor: FurnitureEditor | null = null,
-    charCallbacks: CharacterControllerCallbacks = {}
+    charCallbacks: CharacterControllerCallbacks = {},
+    options: PersonalLibrarySceneOptions = {}
   ) {
     this.canvas = canvas;
     this.space = space;
@@ -113,6 +150,19 @@ export class PersonalLibraryScene {
       initialPlacements,
       charCallbacks
     );
+
+    if (options.exitDoor) {
+      this.character.setDoorTarget(options.exitDoor);
+    }
+    if (options.spawn) {
+      const sp = options.spawn;
+      this.character.debugTeleport(sp.x, sp.z, sp.yaw);
+      this.character.setCameraAngles(
+        sp.camYaw ?? sp.yaw ?? Math.PI,
+        sp.camPitch ?? 0.28,
+        sp.camDistance ?? 3.6
+      );
+    }
 
     if (editor) {
       this.attachEditor(editor);
@@ -304,6 +354,17 @@ export class PersonalLibraryScene {
         const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.42), mats.brassMat);
         plaque.position.set(doorX + 0.06, 1.66, hd * 0.48);
         g.add(plaque);
+
+        // Illuminated emerald EXIT plate above the west door: the way back to the shared corridor.
+        const exitMat = makeExitSignMaterial();
+        segMats.push(exitMat);
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.58), mats.brassMat);
+        plate.position.set(doorX + 0.05, 2.43, hd * 0.48);
+        g.add(plate);
+        const exitSign = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.152), exitMat);
+        exitSign.rotation.y = Math.PI / 2;
+        exitSign.position.set(doorX + 0.075, 2.56, hd * 0.48);
+        g.add(exitSign);
       }
 
       this.roomGroup.add(g);
