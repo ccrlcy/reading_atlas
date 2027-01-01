@@ -1,6 +1,6 @@
 # Reading Atlas — 세계 도서관 · 철학 광장 마스터 기획서
 
-> 최종 업데이트: **2027-01-01** (`main` 기준 `be05ace` · **PR #13 `feature/creator-studio` 오픈 — 머지·배포 대기** · 라이브 Worker `95f37230`)  
+> 최종 업데이트: **2027-01-01** (`main` 기준 `be05ace` · **[PR #13](https://github.com/ccrlcy/reading_atlas/pull/13) `feature/creator-studio` 오픈 — 머지·배포 대기** · 라이브 Worker `95f37230`)  
 > 저장소: **`ccrlcy/reading_atlas`** (공개 · **완전 독립 프로젝트** — 타 프로젝트와 코드·색상·에셋 일절 비공유)
 
 ---
@@ -26,7 +26,7 @@
 | **ATLAS · 40 사진·도면 시각화 리빌드** | 텍스트 목록이던 `ATLAS · 40`을 뮤지엄급 시각 아카이브로 리빌드 — 도판 105컷 경량 WebP(5.9 MB)·카드 표지 썸네일 40·실제 도면 17곳 전용 뷰(원본 비율 ↔ 확대 보기), 16:10 사진 카드·`LIVE 3D`/`COMING SOON`/`도면` 배지, `전체 40`·`LIVE 3D`·`도면 보유 17` 필터·시대 탭·한/영 검색, 상세 갤러리·Wikimedia 출처 표기·프룬크잘 슬롯 정정 | **완료 · 라이브 배포** | PR #10 (`f4d543b`) · Worker `de1c0125` |
 | **MY LIBRARY 진입 UX 개선** | 첫 실행(0개) 환영 카드 — 실제 3D 룸 캡처 3종 WebP 테마 미리보기·원탭 빠른 시작(클래식 서재 / 공동 건물 개인 방 / 직접 설정)·생성 폼 비주얼 테마 썸네일 선택·기존 카드 테마 썸네일 | **완료 · 라이브 배포** | PR #11 (`2ddda05`) · Worker `421f941d` |
 | **D1 클라우드 동기화 · 공유 링크** | Cloudflare Workers + D1 백엔드(`worker/index.ts` · `migrations/0001_init.sql`), 익명 SHA-256 기기 토큰(`X-Owner-Token`)으로 개인 공간·독서 일지 백업/동기화, 8자 `share_slug` 읽기 전용 `/?room=<slug>` 방문·`내 서재로 복제하기`, MY LIBRARY `공유` 버튼·상태 필(`로컬 저장`/`클라우드 동기화됨`), D1 미바인딩/오프라인 시 localStorage 무오류 폴백 · **Cloudflare D1 Free `reading-atlas-db` 연결(`DB`) · `0001_init.sql` 적용 · 라이브 API 스모크 통과** | **완료 · 라이브 배포** | PR #12 (`dfc9227`) · Worker `95f37230` |
-| **CREATOR STUDIO (M8 Phase 1)** | 문장에서 글로 — 6종 창작물(`quote`·`margin_note`·`impression`·`review`·`essay`·`recommendation`), D1 `creations`·`creation_versions`·`creation_sources` + REST API 6 라우트(소유자 격리 `403`), 로컬 `reading_atlas_creations_v1` 저장 + D1 동기화(오프라인/미설정 무오류 폴백), 에디토리얼 Studio 드로어(목록/편집/버전 기록), MY STUDY `글로 발전시키기 →` | **PR 오픈 (머지·배포 대기)** | PR #13 (`feature/creator-studio`) |
+| **CREATOR STUDIO (M8 Phase 1)** | 문장에서 글로 — 6종 창작물(`quote`·`margin_note`·`impression`·`review`·`essay`·`recommendation`), D1 `creations`·`creation_versions`·`creation_sources` + REST API 6 라우트(소유자 격리 `403`), 로컬 `reading_atlas_creations_v1` 저장 + D1 동기화(오프라인/미설정 무오류 폴백), 에디토리얼 Studio 드로어(목록/편집/버전 기록), MY STUDY `글로 발전시키기 →` | **PR 오픈 (머지·배포 대기)** | [PR #13](https://github.com/ccrlcy/reading_atlas/pull/13) (`feature/creator-studio`) |
 | **다음: 리깅 캐릭터 & 디테일** | 안경 분리 A-포즈 3D 리깅 GLB 교체(`attachAnimationMixer` 연동), 모바일 우상단 메뉴 가독성 스크림, 실시간 멀티플레이(Durable Objects) | 대기 | — |
 
 ---
@@ -103,7 +103,7 @@
 - [x] ATLAS · 40 사진·도면 시각화 리빌드 (PR #10 머지 `f4d543b` · Worker `de1c0125` 라이브 배포)
 - [x] MY LIBRARY 진입 UX 개선 (PR #11 머지 `2ddda05` · Worker `421f941d` 라이브 배포)
 - [x] D1 클라우드 동기화 · 공유 링크 (PR #12 머지 `dfc9227` · D1 `reading-atlas-db` 바인딩 · Worker `95f37230` 라이브 배포)
-- [ ] CREATOR STUDIO (PR #13 `feature/creator-studio`) **머지** — 브랜치 푸시·PR 오픈까지 완료, 머지·배포는 운영자 확인 후 (`main` `be05ace` 기준)
+- [ ] CREATOR STUDIO ([PR #13](https://github.com/ccrlcy/reading_atlas/pull/13) `feature/creator-studio`) **머지** — 오픈 완료(`4e586f9`, `main` `be05ace` 기준), 머지·배포는 운영자 확인 후
 - [ ] **원격 D1 `reading-atlas-db` 마이그레이션 `migrations/0002_creator_studio.sql` 적용 대기** — 머지 후 `wrangler d1 migrations apply reading-atlas-db --remote` → `wrangler deploy` 전까지 라이브 `/api/creations*` 는 `503 db_unconfigured` 로컬 폴백
 - [ ] 안경 분리 A-포즈 리깅 GLB(`Idle_Stand/Walk/Idle_Sit/Read_Open`) 제작 및 `attachAnimationMixer` 연동
 - [ ] 실시간 비언어 멀티플레이(Durable Objects) 및 다음 3D 도서관 씬 확장
@@ -222,7 +222,7 @@
 
 ---
 
-## 13. CREATOR STUDIO — M8 Phase 1 (PR #13 · 브랜치 `feature/creator-studio` · 머지·배포 대기)
+## 13. CREATOR STUDIO — M8 Phase 1 ([PR #13](https://github.com/ccrlcy/reading_atlas/pull/13) · 브랜치 `feature/creator-studio` · 오픈 `4e586f9`, 머지·배포 대기)
 
 `main`(`be05ace`, PR #12 라이브)에서 분기한 **문장에서 글로** — 수집한 문장과 생각을 6종의 구조화된 창작물로 쓰고, 버전과 출처를 함께 보존해 D1(로컬 폴백)에 저장하는 창작 스튜디오다. 스펙 단일 기준 문서는 **[`CREATOR_STUDIO_SPEC.md`](CREATOR_STUDIO_SPEC.md)** (PR #13~#17 로드맵 분리 · 6종 타입 · D1 스키마 · REST 계약 · 소유권 보안 · MY STUDY 연동). **캐릭터·애니메이션·결제 작업 없음.** 머지·Cloudflare 배포·원격 D1 마이그레이션은 하지 않았다.
 
