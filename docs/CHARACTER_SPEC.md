@@ -87,3 +87,12 @@ export interface InteractableAnchor {
 ## 6. 다음 실행 경로 (제작 방식)
 1. **경로 A (무료/빠름 · 프로토타입)**: Ready Player Me / VRoid / CC0 휴머노이드 베이스 + 오트밀/세이지 텍스처 리컬러 + Mixamo P0 모션 → `assets/models/reader_{male,female}.glb`
 2. **경로 B (고퀄리티 · 원화 일치)**: [`concepts/`](concepts/) 3면 시트를 기반으로 Blender(또는 Meshy/Tripo 무료→수동 리토포)에서 1:1 제작 → 리깅 → P0 클립 베이크
+
+---
+
+## 7. v4 구현 노트 (2027-01-01 · PR #14 `feature/character-v4-rigged`)
+
+- **실제 투입 GLB**: `public/models/reader_male.glb`(1.70 m · 51,974 tris · 66 joints = Mixamo `mixamorig:*` 65 + `neutral_bone` · 2.88 MB) · `public/models/reader_female.glb`(1.62 m · 51,996 tris · 65 `mixamorig:*` joints · 3.60 MB). 둘 다 3×1536² WebP PBR, `JOINTS_0`/`WEIGHTS_0`/`TEXCOORD_0` 보존.
+- **제작 파이프라인**: Tripo HD H3.5 → 리토폴로지(80,000 tris) → Mixamo 인간형 자동 리깅 → glTF-Transform(`resize 1536` → `webp q82` → `simplify 0.65`). 위 §2 폴리곤 예산(12~18k)보다 높은 ~52k tris를 유지해 얼굴·스킨 품질을 우선했고, 대신 1536 WebP로 텍스처를 경량화했다.
+- **아바타**: `localStorage['reading_atlas_avatar_v1']`(`male` | `female`)로 남·여를 전환하며, 오버레이 우하단 `M / F` 토글이 저장·전파한다. 피바디 아트리움·개인 방·공동 건물 모두 같은 `ReaderCharacter`를 사용한다.
+- **다음 단계**: Mixamo 모션 클립을 GLB에 포함해 `ReaderCharacter.attachAnimationMixer()`로 `Idle_Stand / Walk / Idle_Sit / Read_Open`을 연결하면 절차적 근사를 대체한다.

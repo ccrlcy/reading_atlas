@@ -1,9 +1,11 @@
 import { CAMERA_PRESETS } from '../scene/cameraRig';
+import type { ReaderAvatar } from '../scene/reader';
 
 export interface OverlayCallbacks {
   onPreset: (id: string) => void;
   onTheme: (mode: 'day' | 'dusk') => void;
   onQuality: (q: 'high' | 'standard') => void;
+  onAvatar: (avatar: ReaderAvatar) => void;
   onHide: (hidden: boolean) => void;
   onWalk: (on: boolean) => void;
   onToggleDrawer: (id: string) => void;
@@ -30,6 +32,7 @@ export class Overlay {
   private presetBtns: Map<string, HTMLButtonElement> = new Map();
   private themeBtns: Map<string, HTMLButtonElement> = new Map();
   private qualityBtns: Map<string, HTMLButtonElement> = new Map();
+  private avatarBtns: Map<ReaderAvatar, HTMLButtonElement> = new Map();
   private drawerBtns: Map<string, HTMLButtonElement> = new Map();
   private presetsWrap: HTMLElement;
   private presetsNav: HTMLElement;
@@ -73,6 +76,12 @@ export class Overlay {
       const q = btn.dataset.quality as 'high' | 'standard';
       this.qualityBtns.set(q, btn);
       btn.addEventListener('click', () => this.cb.onQuality(q));
+    });
+
+    root.querySelectorAll<HTMLButtonElement>('[data-avatar]').forEach((btn) => {
+      const avatar = btn.dataset.avatar as ReaderAvatar;
+      this.avatarBtns.set(avatar, btn);
+      btn.addEventListener('click', () => this.cb.onAvatar(avatar));
     });
 
     root.querySelectorAll<HTMLButtonElement>('[data-drawer]').forEach((btn) => {
@@ -155,12 +164,18 @@ export class Overlay {
           </div>
           <div class="modes">
             <div class="seg" role="group" aria-label="Lighting temperature">
-              <button class="seg__btn" type="button" data-theme="day"><span class="seg__dot seg__dot--day"></span>Day · 6500K</button>
-              <button class="seg__btn" type="button" data-theme="dusk"><span class="seg__dot seg__dot--dusk"></span>Dusk · 2700K</button>
+              <button class="seg__btn" type="button" data-theme="day"><span class="seg__dot seg__dot--day"></span>Day<span class="seg__unit"> · 6500K</span></button>
+              <button class="seg__btn" type="button" data-theme="dusk"><span class="seg__dot seg__dot--dusk"></span>Dusk<span class="seg__unit"> · 2700K</span></button>
             </div>
-            <div class="seg seg--quiet" role="group" aria-label="Render quality tier">
-              <button class="seg__btn" type="button" data-quality="high">High</button>
-              <button class="seg__btn" type="button" data-quality="standard">Standard</button>
+            <div class="modes__meta">
+              <div class="seg seg--quiet avatar-seg" role="group" aria-label="독자 캐릭터 전환">
+                <button class="seg__btn" type="button" data-avatar="male" title="남성 독자 캐릭터 (M)" aria-label="남성 독자 캐릭터">M</button>
+                <button class="seg__btn" type="button" data-avatar="female" title="여성 독자 캐릭터 (F)" aria-label="여성 독자 캐릭터">F</button>
+              </div>
+              <div class="seg seg--quiet" role="group" aria-label="Render quality tier">
+                <button class="seg__btn" type="button" data-quality="high">High</button>
+                <button class="seg__btn" type="button" data-quality="standard">Standard</button>
+              </div>
             </div>
           </div>
         </footer>
@@ -213,7 +228,7 @@ export class Overlay {
 
           <section class="credits">
             <h3>Credits &amp; Method</h3>
-            <p>Geometry, marble, wood, fretwork and laylight maps are generated procedurally in the browser — no third-party textures. The reader figure is a Reading Atlas original 3D character (Tripo image-to-3D, optimized to 35,980 tris with 1024² WebP PBR maps). Built with Three.js (MIT). Typefaces: Newsreader, Hahmlet, Inter, Pretendard, IBM Plex Mono (SIL OFL). Reading Atlas · Phase 1 vertical slice + Phase 2 core gameplay (walk · sit · read · study · atlas).</p>
+            <p>Geometry, marble, wood, fretwork and laylight maps are generated procedurally in the browser — no third-party textures. The reader figures are Reading Atlas original 3D characters (Tripo image-to-3D, Mixamo-rigged 65-bone skeletons, optimized to ~52,000 tris with 1536² WebP PBR maps). Built with Three.js (MIT). Typefaces: Newsreader, Hahmlet, Inter, Pretendard, IBM Plex Mono (SIL OFL). Reading Atlas · Phase 1 vertical slice + Phase 2 core gameplay (walk · sit · read · study · atlas).</p>
           </section>
         </div>
       </aside>
@@ -256,6 +271,14 @@ export class Overlay {
 
   setQuality(q: 'high' | 'standard'): void {
     this.qualityBtns.forEach((btn, key) => btn.classList.toggle('is-active', key === q));
+  }
+
+  setAvatar(avatar: ReaderAvatar): void {
+    this.avatarBtns.forEach((btn, key) => {
+      const active = key === avatar;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
   }
 
   setWalking(on: boolean): void {

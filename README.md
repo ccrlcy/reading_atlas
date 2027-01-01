@@ -42,7 +42,7 @@ npm run preview    # http://127.0.0.1:4173
 | `reflection.ts` | 대리석 바닥용 Fresnel 가중 평면 반사(Reflector 커스텀 셰이더, High 티어 전용) |
 | `postfx.ts` | EffectComposer: RenderPass → UnrealBloomPass(하이라이트 선택적) → OutputPass(ACESFilmic) |
 | `cameraRig.ts` | OrbitControls + 카메라 프리셋 6개(Entrance / Central Aisle / Reading Table / Gallery Tier 3 / Skylight Look-Up / Reader) 이징 전환 |
-| `reader.ts` | Phase 2 남성 열람자 캐릭터 — `public/models/reader_male.glb`(35,980 tris · 1024² WebP PBR 3장 · 1.14 MB) 로드·정규화(1.70 m, 발바닥 y=0), 중앙 통로 히어로 책상 옆 배치, Day/Dusk 재질 보정, 미세 호흡(±0.4 % · 4.5 s)· sway·시선 드리프트 |
+| `reader.ts` | Phase 2 v4 리깅 캐릭터 — 남 `public/models/reader_male.glb`(51,974 tris · 66본 · 1536² WebP PBR 3장 · 2.88 MB · 1.70 m) / 여 `public/models/reader_female.glb`(51,996 tris · 65본 · 3.60 MB · 1.62 m). `localStorage['reading_atlas_avatar_v1']` 아바타(M/F) 로드·정규화(발바닥 y=0), 모델 제자리 교체·GPU 자원 해제, 중앙 통로 배치, Day/Dusk 재질 보정, 미세 호흡(±0.4 % · 4.5 s)· sway·시선 드리프트, `attachAnimationMixer` 훅 |
 | `PeabodyScene.ts` | 씬 오케스트레이션, 품질 티어 전환(High/Standard), 리사이즈, 통계 |
 
 ### UI (`src/ui/overlay.ts`, `src/style.css`)
@@ -52,7 +52,7 @@ npm run preview    # http://127.0.0.1:4173
 
 - 좌상단 도판 배지 `PL.01 · 1878 · BALTIMORE · 61 FT ATRIUM`
 - 우상단 `Architectural Dossier` 슬라이드 드로어(기본 닫힘) · `Hide UI`
-- 하단 카메라 프리셋 스트립 · `Day · 6500K / Dusk · 2700K` 토글 · `High / Standard` 품질 티어
+- 하단 카메라 프리셋 스트립 · `Day · 6500K / Dusk · 2700K` 토글 · `M / F` 독자 캐릭터 전환 · `High / Standard` 품질 티어
 - 모바일 `360×640`: 프리셋 가로 스크롤, 겹침 없음
 
 ### 품질 티어
@@ -72,14 +72,15 @@ npm run build
 python3 scripts/capture.py            # → /workspace/browser/reading-atlas-peabody-*.png
 ```
 
-### Phase 2 — 남성 열람자 캐릭터 (2026-12-31)
+### Phase 2 — v4 남·여 리깅 열람자 캐릭터 (PR #14 · `feature/character-v4-rigged`)
 
-- **에셋**: `public/models/reader_male.glb` — 35,980 tris / 24,283 verts / 1 드로우콜 / 3×1024² WebP PBR(컬러·노멀·메탈러프), 1.14 MB. Draco·외부 CDN 없이 `GLTFLoader`로 네이티브 로드.
-- **배치**: 왼쪽 히어로 열람 책상(x −1.55, z 2.2) 통로 쪽 옆, `x −0.62 · z 2.62 · yaw −0.34` (책상 상판 끝 x −1.07에서 8.7 cm 여유, 발바닥 y = 0.0000, 키 1.700 m).
-- **아이들 모션**: 호흡 `scale.y ±0.4 %` · 4.5 s(발바닥 고정), 미세 sway ±0.24°/±0.18°, 시선 드리프트 ±0.34° — 렌더 루프의 `elapsed` 기반.
+- **에셋**: `public/models/reader_male.glb` — 51,974 tris / 41,133 verts / 1 드로우콜 / Mixamo 66 joints(`mixamorig:*` 65 + `neutral_bone`) / 3×1536² WebP PBR / **2.88 MB (3,023,088 B)** / 키 1.70 m. `public/models/reader_female.glb` — 51,996 tris / 46,300 verts / 65 `mixamorig:*` joints / 3×1536² WebP PBR / **3.60 MB (3,769,760 B)** / 키 1.62 m(UV 정정본). 둘 다 `skin`·`JOINTS_0`·`WEIGHTS_0`·`TEXCOORD_0` 보존, Draco·외부 CDN 없이 `GLTFLoader`로 네이티브 로드.
+- **아바타 전환**: 하단 `M / F` 토글 → `localStorage['reading_atlas_avatar_v1']`에 평문 `male`/`female` 저장. 피바디 아트리움·개인 방·공동 건물의 모든 `ReaderCharacter`가 같은 선택을 따르며(모델이 없으면 진입 시 로드, 있으면 제자리 교체), `getPose()`·`setSeated/Reading/Locomotion`·`attachAnimationMixer` 훅은 유지됩니다.
+- **배치**: 왼쪽 히어로 열람 책상(x −1.55, z 2.2) 통로 쪽 옆, `x −0.62 · z 2.62 · yaw −0.34` (책상 상판 끝 x −1.07에서 8.7 cm 여유, 발바닥 y = 0.0000).
+- **아이들 모션**: 호흡 `scale.y ±0.4 %` · 4.5 s(발바닥 고정), 미세 sway ±0.24°/±0.18°, 시선 드리프트 ±0.34° — 렌더 루프의 `elapsed` 기반(모션 클립 연결 전까지의 절차적 근사).
 - **프리셋**: 기존 5개 + `06 Reader` (열람자 클로즈업, 3/4 바디).
 - **재질**: `envMapIntensity` Day 0.55 / Dusk 1.35, normalScale 0.9 — 6500K 주간·2700K 황혼 모두에서 과노출·암부 없음.
-- **검증**: `scripts/verify_phase2_reader.py` (Playwright, 라이브) — 콘솔/페이지/네트워크 오류 0, GLB 200·1,137,732 B, 호흡 진폭 실측, 품질/테마 토글, 스크린샷 4종.
+- **검증**: PR #14 Playwright 1회 패스(데스크톱 33/33 · 모바일 11/11, 콘솔·페이지·네트워크 오류 0) — 남/여 로드·정규화 키(1.70/1.62 m)·발바닥 y=0·본 수·M/F 클릭 전환·저장·새로고침 유지·개인 방/공동 건물 추종. 스크린샷 `/workspace/browser/ra-v4-male-closeup.png` · `ra-v4-female-closeup.png` · `ra-v4-room-mobile.png`.
 
 ### Phase 2 Core Gameplay v1 — Milestones 1~4 (2027-01-01, `feat/core-gameplay-v1`)
 
@@ -100,7 +101,7 @@ python3 scripts/capture.py            # → /workspace/browser/reading-atlas-pea
 - 간접광은 셰이더 세로 광량 그라디언트 + 바운스 방향광 근사이며, Blender Cycles 베이크드 라이트맵(1024²–2048²)은 아직 없습니다.
 - 주철 기둥 머리·난간 프릿워크는 절차적 지오메트리/텍스처 수준이며, 스캔 PBR(Poly Haven CC0)이나 수제 노멀맵은 아직 적용하지 않았습니다.
 - 책은 InstancedMesh 박스 + 장정 텍스처(32,084권)로, 개별 양장본 모델·페이지 넘김은 이후 범위입니다.
-- 캐릭터는 아직 정적 GLB라 걷기·앉기는 절차적 근사(보행 밥·리안, 좌석 침강)이며, 리깅된 A-포즈 GLB가 들어오면 `ReaderCharacter.attachAnimationMixer(mixer, clips)`로 `Idle_Stand / Walk / Idle_Sit / Read_Open` 클립을 바로 연결할 수 있습니다.
+- 캐릭터는 v4 Mixamo 리깅 GLB(65 `mixamorig:*` 본)로 교체됐지만 아직 애니메이션 클립이 없어 걷기·앉기는 절차적 근사(보행 밥·리안, 좌석 침강)입니다. 모션 클립이 준비되면 `ReaderCharacter.attachAnimationMixer(mixer, clips)`로 `Idle_Stand / Walk / Idle_Sit / Read_Open`을 바로 연결할 수 있습니다.
 - 아틀라스 39곳은 `Coming Soon` 표기만 하며 3D 공간은 아직 없습니다.
 
 ## 문서

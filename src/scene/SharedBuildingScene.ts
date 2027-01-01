@@ -158,7 +158,7 @@ export class SharedBuildingScene {
     const decor = this.buildDecor();
     this.buildDoors();
 
-    // Reuse the Reading Atlas reader figure + CharacterController (same as personal rooms).
+    // Reuse the Reading Atlas v4 rigged reader (M/F avatar follows localStorage) + CharacterController.
     this.reader = new ReaderCharacter(4);
     this.scene.add(this.reader.group);
     void this.reader.load();
@@ -716,6 +716,7 @@ export class SharedBuildingScene {
     this.cancelTransition();
     this.unsubRegistry();
     this.character.dispose();
+    this.reader.dispose();
     for (const door of this.doors) door.dispose();
     this.scene.traverse((obj) => {
       const mesh = obj as THREE.Mesh;

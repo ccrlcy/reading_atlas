@@ -1,6 +1,6 @@
 # Reading Atlas — 세계 도서관 · 철학 광장 마스터 기획서
 
-> 최종 업데이트: **2027-01-01** (`main` 기준 `0d4a663` · **PR #13 머지 `0d4a663` · D1 `0002_creator_studio.sql` 적용 · 라이브 Worker `50496e40`**)  
+> 최종 업데이트: **2027-01-01** (`main` 기준 `aa9be93` · **PR #13 머지 `0d4a663` · D1 `0002_creator_studio.sql` 적용 · 라이브 Worker `50496e40`** · **PR #14 `feature/character-v4-rigged` 오픈 — 미머지·미배포**)  
 > 저장소: **`ccrlcy/reading_atlas`** (공개 · **완전 독립 프로젝트** — 타 프로젝트와 코드·색상·에셋 일절 비공유)
 
 ---
@@ -16,7 +16,7 @@
 | **Phase 1: 3D 버티컬 슬라이스** | **조지 피바디 도서관 (1878)** Three.js 실시간 앱 (61ft 아트리움, 5층 발코니, 32,084권 `InstancedMesh`, Day/Dusk, 빛기둥, 대리석 Fresnel 반사, 신규 에디토리얼 UI, 콘솔/셰이더 오류 0건) | **완료** | PR #2 (`50b86ba`) |
 | **Phase 1 무료 라이브 배포** | **`https://reading-atlas.ccrlcy.workers.dev`** (Cloudflare Workers Free, $0) | **완료** | `21d3b9a` |
 | **Phase 1.5 다듬기 + 버그 수정** | 주간 헤더 페이퍼 미스트 스크림, 모바일 프리셋 스크롤 큐, 에메랄드 뱅커 램프·의자 세로 살 보강, **카메라 바닥 클램프(`minY ≥ 0.55`)** | **완료** | `ef04d8d` |
-| **Phase 2 명세 & 정적 GLB 투입** | [`CHARACTER_SPEC.md`](CHARACTER_SPEC.md) + `public/models/reader_male.glb`(1.14 MB, 36k tris, 1024² WebP PBR) 피바디 중앙 통로 배치 · `06 Reader` 프리셋 | **완료** | `2593944`, `8cf8d7b`, `d895ec2` |
+| **Phase 2 명세 & 초기 정적 GLB 투입** | [`CHARACTER_SPEC.md`](CHARACTER_SPEC.md) + 1세대 `public/models/reader_male.glb`(1.14 MB, 36k tris, 1024² WebP PBR) 피바디 중앙 통로 배치 · `06 Reader` 프리셋 | **완료** | `2593944`, `8cf8d7b`, `d895ec2` |
 | **핵심 게임플레이 v1 (M1~M4)** | `WALK` 3인칭 추적·WASD/가상 조이스틱·AABB 충돌 · 39개 앵커·고전 명문장 12편(EN/KO)·5/15/25분 사색 타이머·절차적 앰비언트 · `MY STUDY`(문장 도감/여백 노트/MD 내보내기) · `ATLAS · 40` 허브·비언어 교류 칩(`Wave/Nod/Sit Quietly`) | **완료 · 라이브 배포** | PR #3 (`87d1a6e`) · Worker `28e3315a` |
 | **개인 도서관·개인 방 3D 시스템** | 독립형 개인 도서관 + 공동 건물 내 개인 방, 12종 가구 카탈로그·에디터(드래그/회전/크기/삭제), 3종 테마, `reading_atlas_spaces_v1` 로컬 저장 | **완료 (머지)** | PR #5 (`6086aa4`) |
 | **도서관 캐릭터 상호작용** | 3인칭 캐릭터 이동·OBB 충돌·가구 상호작용(앉기/책상/서가)·벽 오클루전 카메라 | **완료 (머지)** | PR #6 (`de659ee`) |
@@ -27,7 +27,8 @@
 | **MY LIBRARY 진입 UX 개선** | 첫 실행(0개) 환영 카드 — 실제 3D 룸 캡처 3종 WebP 테마 미리보기·원탭 빠른 시작(클래식 서재 / 공동 건물 개인 방 / 직접 설정)·생성 폼 비주얼 테마 썸네일 선택·기존 카드 테마 썸네일 | **완료 · 라이브 배포** | PR #11 (`2ddda05`) · Worker `421f941d` |
 | **D1 클라우드 동기화 · 공유 링크** | Cloudflare Workers + D1 백엔드(`worker/index.ts` · `migrations/0001_init.sql`), 익명 SHA-256 기기 토큰(`X-Owner-Token`)으로 개인 공간·독서 일지 백업/동기화, 8자 `share_slug` 읽기 전용 `/?room=<slug>` 방문·`내 서재로 복제하기`, MY LIBRARY `공유` 버튼·상태 필(`로컬 저장`/`클라우드 동기화됨`), D1 미바인딩/오프라인 시 localStorage 무오류 폴백 · **Cloudflare D1 Free `reading-atlas-db` 연결(`DB`) · `0001_init.sql` 적용 · 라이브 API 스모크 통과** | **완료 · 라이브 배포** | PR #12 (`dfc9227`) · Worker `95f37230` |
 | **CREATOR STUDIO (M8 Phase 1)** | 문장에서 글로 — 6종 창작물(`quote`·`margin_note`·`impression`·`review`·`essay`·`recommendation`), D1 `creations`·`creation_versions`·`creation_sources` + REST API 6 라우트(소유자 격리 `403`), 로컬 `reading_atlas_creations_v1` 저장 + D1 동기화(오프라인/미설정 무오류 폴백), 에디토리얼 Studio 드로어(목록/편집/버전 기록), MY STUDY `글로 발전시키기 →` · **D1 `0002_creator_studio.sql` 적용 · 라이브 API 스모크 통과** | **완료 · 라이브 배포** | PR #13 (`0d4a663`) · Worker `50496e40` |
-| **다음: 리깅 캐릭터 & 디테일** | 안경 분리 A-포즈 3D 리깅 GLB 교체(`attachAnimationMixer` 연동), 모바일 우상단 메뉴 가독성 스크림, 실시간 멀티플레이(Durable Objects) | 대기 | — |
+| **v4 리깅 캐릭터 (남·여 20대)** | Tripo HD → 리토폴로지 80k → **Mixamo 자동 리깅(65 `mixamorig:*` 본 + 스킨)** → glTF-Transform 경량화: 남 `reader_male.glb`(51,974 tris · 3,023,088 B · 1.70 m), 여 `reader_female.glb`(51,996 tris · 3,769,760 B · 1.62 m, UV 정정본), 3×1536² WebP q82 PBR. `ReaderCharacter` 아바타 전환(`localStorage['reading_atlas_avatar_v1']`)·오버레이 `M / F` 토글, 피바디·개인 방·공동 건물 3씬 공통 적용, `attachAnimationMixer` 훅 유지 | **PR 오픈 (미머지·미배포)** | PR #14 (`feature/character-v4-rigged`) |
+| **다음: 캐릭터 모션 & 디테일** | Mixamo 모션 클립(`Idle_Stand / Walk / Idle_Sit / Read_Open`) 연결(`attachAnimationMixer`), 모바일 우상단 메뉴 가독성 스크림, 실시간 멀티플레이(Durable Objects) | 대기 | — |
 
 ---
 
@@ -239,3 +240,18 @@
 - **검증**: `tsc --noEmit` + `tsc --noEmit -p tsconfig.worker.json` + `vite build` **0 errors** · `node scripts/verify_creator_api.mjs` (in-memory D1 mock, **78/78** — 6 라우트 전부 · PUT 버전 증가 · 출처 저장/교체 · 소유자 A/B `403` 격리 · `400/401/404/405/409/413/503` · 캐스케이드 삭제 · `0002` 스키마 · journal 회귀) · `python3 scripts/verify_creator_studio_ui.py` Playwright **79/79** (데스크톱 `1280×720` + 모바일 `390×844` — MY STUDY → 발전시키기 → 사전 채움 편집기 → 저장 v1 → 수정·저장 v2 → `버전 기록` v2/v1 → 목록 카드 → 필터/새 글/출처 추가/삭제 → D1 POST/PUT/DELETE 목 검증, 콘솔·페이지·네트워크 오류 0) · 스크린샷 `/workspace/browser/ra-pr13-studio-list.png` · `/workspace/browser/ra-pr13-studio-editor.png` · `/workspace/browser/ra-pr13-studio-mobile.png`
 - **라이브 배포 (PR #13 머지 후 실행)**: `main` `0d4a663` 기준 `tsc --noEmit` · `tsc --noEmit -p tsconfig.worker.json` · `vite build` **0 errors** → 원격 D1 `reading-atlas-db`(`3744e740-2a7f-4e5d-8f57-53d5f100c778`)에 `migrations/0002_creator_studio.sql` 적용 — 대시보드 D1 콘솔에서 실행(배포용 `CLOUDFLARE_API_TOKEN` 에 D1 편집 권한 없음): `creations` · `creation_versions` · `creation_sources` 테이블 + `idx_creations_owner_updated` · `idx_creation_versions_creation` · `idx_creation_sources_creation` 인덱스 생성, `d1_migrations` 에 `0002_creator_studio.sql` 기록 → **`reading-atlas` Worker만** `wrangler deploy` — Version ID **`50496e40-b4fc-4063-bec8-327fa766ac61`** (`https://reading-atlas.ccrlcy.workers.dev`, 다른 Worker 미접촉)
 - **라이브 스모크 테스트 통과**: `GET /api/health` → `200 {"ok":true,"db":"d1"}` · `GET /` → `200`, SHA256 `03303292…` 로컬 `dist/index.html` 과 일치 · `POST /api/creations` (`margin_note`, 출처 1) → `201` v1 · `PUT /api/creations/:id` → `200 versioned:true`, `currentVersion 2` · `GET .../versions` → `[v2, v1]` · `GET .../:id` → `200`(출처 1 유지 · `owner_hash` 미노출) · `DELETE .../:id` → `200 versionsDeleted:2 sourcesDeleted:1` · 삭제 후 `GET .../:id` → `404 not_found` · 정리 후 D1 `creations` · `creation_versions` · `creation_sources` 모두 0행
+
+---
+
+## 14. v4 리깅 캐릭터 — 남·여 20대 Mixamo 65본 (PR #14 `feature/character-v4-rigged` · 오픈 · 미머지·미배포)
+
+`main`(`aa9be93`)에서 분기. 1세대 정적 `reader_male.glb`(36k tris · 리깅 없음)를 **Tripo HD H3.5 → 리토폴로지 80,000 tris → Mixamo 자동 리깅**한 v4 남·여 GLB로 교체했다. `PeabodyScene` · `PersonalLibraryScene` · `SharedBuildingScene`, `CREATOR STUDIO`, `ATLAS · 40`, `MY LIBRARY`, D1 동기화, 모든 `reading_atlas_*` 저장 스키마와 기존 3D 지오메트리는 그대로다.
+
+- **에셋 (`public/models/reader_male.glb` 교체 · `reader_female.glb` 신규)** — glTF-Transform 4.5.1: `resize 1536` → `webp q82` → `simplify --ratio 0.65 --error 0.001`(얼굴·스킨 보존, 35~40k 이하로 과도 감면 안 함):
+  - **남** `reader_male.glb`: 10,446,228 B → **3,023,088 B (2.88 MB)** · 79,996 → **51,974 tris** (41,133 verts) · 1스킨 **66 joints = `mixamorig:*` 65 + `neutral_bone`** · 3×1536² WebP · 정규화 키 **1.70 m**
+  - **여** `reader_female.glb`: 9,365,608 B → **3,769,760 B (3.60 MB)** · 79,996 → **51,996 tris** (46,300 verts) · 1스킨 **65 `mixamorig:*` joints** · 3×1536² WebP · 정규화 키 **1.62 m** · Tripo 리깅 내보내기의 `TEXCOORD_0`/`TEXCOORD_1` 뒤바뀜을 정정한 원본을 사용해 Three.js에서 얼굴·녹색 재킷·케이블 니트·치마까지 100% 정상 렌더
+  - 두 GLB 모두 `skin` · `JOINTS_0` · `WEIGHTS_0`(정점 가중치 합 1.0, 0가중 0개) · 모든 `mixamorig:*` 본(원본과 이름 집합 동일) · `TEXCOORD_0`(0~1 유효) · `animations: []` 보존. `@gltf-transform/cli` + 독립 스킨/UV 검증기 + 소프트웨어 렌더 차이(4K 원본 대비 MAE 0.54, 심플 대비 0.22)로 확인
+- **`src/scene/reader.ts`** — `ReaderAvatar = 'male' | 'female'`, `READER_HEIGHTS = { male: 1.70, female: 1.62 }`, `AVATAR_STORAGE_KEY = 'reading_atlas_avatar_v1'`(평문 `male`/`female`, 차단 localStorage 무오류 폴백). `ReaderCharacter`가 아바타별 GLB를 로드/정규화(발바닥 y=0, XZ 중심 정렬)하고 **모델을 제자리에서 교체**(이전 모델 GPU 자원 `dispose`, 로드 순번 가드로 빠른 전환 경합 방지, 실패 시 기존 상태 유지). `update()`가 공유 아바타 변경을 감지해 피바디·개인 방·공동 건물의 모든 `ReaderCharacter`가 자동 추종. `attachAnimationMixer()` 훅·`getPose()`·`setSeated/Reading/Locomotion`·`onPoseChange` 유지, `getMetrics()`에 `avatar`·`bones`·`skinJoints`·`skinned` 추가
+- **오버레이 `M / F` 토글 (`src/ui/overlay.ts` · `src/style.css` · `src/main.ts`)** — 하단 품질 세그 옆의 작은 `.avatar-seg`(`M`/`F`, `data-avatar`, `aria-pressed`, 툴팁 `남성/여성 독자 캐릭터`). 390×844 폰에서는 테마 세그의 Kelvin 접미사(`· 6500K`)를 숨겨 `DAY | DUSK · M | F · HIGH | STANDARD`가 한 줄에 클리핑 없이 들어감. `__readingAtlas.setAvatar(v)`·`readerInfo()`(피바디)·`personalLibrary.readerInfo()`·`building.readerInfo()` 디버그 API 추가
+- **검증**: `tsc --noEmit` + `tsc --noEmit -p tsconfig.worker.json` + `vite build` **0 errors** · Playwright 1회 패스(데스크톱 `1280×720` High **33/33**, 모바일 `390×844` **11/11**, 콘솔·페이지·실패 요청·HTTP≥400 **0**) — 기본 남 1.70 m/66본 → 실제 버튼 클릭으로 F 전환(여 1.62 m/65본, 위치 유지) → `reading_atlas_avatar_v1=female` 저장 → 새로고침 유지 → 개인 방·공동 건물에서 아바타 추종 및 실시간 교체 확인 · `inspect_glb.py`로 배포 GLB 2종의 본·스킨·UV 재확인 · 스크린샷 `/workspace/browser/ra-v4-male-closeup.png` · `/workspace/browser/ra-v4-female-closeup.png` · `/workspace/browser/ra-v4-room-mobile.png`
+- **머지 후 참고**: 이 PR은 머지·배포하지 않는다. 머지 후 `wrangler deploy`로 정적 에셋(`dist/models/reader_{male,female}.glb`)만 갱신하면 된다(D1 마이그레이션 없음).

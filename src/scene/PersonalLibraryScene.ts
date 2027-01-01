@@ -356,7 +356,7 @@ export class PersonalLibraryScene {
     this.buildRoomShell();
     this.buildGridOverlay();
 
-    // Reuse Reading Atlas ReaderCharacter (static GLB with procedural idle/walk/sit + AnimationMixer hook)
+    // Reuse Reading Atlas ReaderCharacter (v4 rigged GLB · M/F avatar · procedural idle/walk/sit + AnimationMixer hook)
     this.reader = new ReaderCharacter(4);
     this.scene.add(this.reader.group);
     void this.reader.load();
@@ -1158,6 +1158,7 @@ export class PersonalLibraryScene {
   dispose(): void {
     this.unsubEditor?.();
     this.character.dispose();
+    this.reader.dispose();
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
