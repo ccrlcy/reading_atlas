@@ -8,6 +8,14 @@ import {
 } from '../library/LibrarySpace';
 import type { LibrarySpaceManager } from '../library/LibrarySpaceManager';
 import { getVisibilityMeta } from '../library/SpacePermissions';
+import {
+  checkCloudHealth,
+  deleteSpaceFromCloud,
+  getCloudStatus,
+  shareSpace,
+  subscribeCloudStatus,
+  type CloudHealth
+} from '../sync/cloudSync';
 import type { DrawerManager, ManagedDrawer } from './drawerManager';
 
 export interface LibraryManagerCallbacks {
@@ -86,6 +94,9 @@ export class LibraryManagerDrawer implements ManagedDrawer {
   private formThemeGrid!: HTMLElement;
   private visSelect!: HTMLSelectElement;
   private errorEl!: HTMLElement;
+  private cloudPillEl!: HTMLElement;
+  private toastEl!: HTMLElement;
+  private toastTimer: number | null = null;
 
   constructor(root: HTMLElement, drawers: DrawerManager, manager: LibrarySpaceManager, cb: LibraryManagerCallbacks) {
     this.drawers = drawers;
@@ -111,6 +122,11 @@ export class LibraryManagerDrawer implements ManagedDrawer {
     this.formThemeGrid = this.el.querySelector<HTMLElement>('[data-lib-form-theme]')!;
     this.visSelect = this.el.querySelector<HTMLSelectElement>('[data-lib-vis]')!;
     this.errorEl = this.el.querySelector<HTMLElement>('[data-lib-error]')!;
+    this.cloudPillEl = this.el.querySelector<HTMLElement>('[data-lib-cloud-pill]')!;
+    this.toastEl = this.el.querySelector<HTMLElement>('[data-lib-toast]')!;
+
+    this.applyCloudStatus(getCloudStatus());
+    subscribeCloudStatus((health) => this.applyCloudStatus(health));
 
     this.el.querySelector('.dossier__close')!.addEventListener('click', () => this.drawers.close());
     this.el.querySelector('[data-new-standalone]')!.addEventListener('click', () => this.openCreateForm('standalone'));
@@ -134,12 +150,13 @@ export class LibraryManagerDrawer implements ManagedDrawer {
     return `
       <div class="dossier__head">
         <span class="dossier__kicker">MY LIBRARY · PERSONAL SPACES</span>
+        <span class="lib-cloud-pill" data-lib-cloud-pill data-cloud-state="unknown" role="status" aria-live="polite">로컬 저장</span>
         <button class="dossier__close" type="button" aria-label="Close My Library">×</button>
       </div>
       <div class="dossier__body library-drawer__body">
         <div class="lib-head-intro">
           <h2 class="lib-title">나의 개인 도서관</h2>
-          <p class="lib-sub" data-lib-sub>독립형 개인 도서관과 공동 건물 내 개인 방을 만들고 가구를 배치할 수 있습니다. (로컬 저장 프로토타입 · 서버 동기화 예정)</p>
+          <p class="lib-sub" data-lib-sub>독립형 개인 도서관과 공동 건물 내 개인 방을 만들고 가구를 배치할 수 있습니다.</p>
           <div class="lib-create-row" data-lib-create-row>
             <button class="lib-btn lib-btn--primary" type="button" data-new-standalone>+ 새 도서관 만들기</button>
             <button class="lib-btn" type="button" data-new-room>+ 새 개인 방 만들기</button>
@@ -185,8 +202,93 @@ export class LibraryManagerDrawer implements ManagedDrawer {
         </section>
 
         <div class="lib-lists" data-lib-lists></div>
+        <div class="lib-toast" data-lib-toast role="status" aria-live="polite" hidden></div>
       </div>
     `;
+  }
+
+  private applyCloudStatus(health: CloudHealth): void {
+    const cloud = health.ok && health.db === 'd1';
+    this.cloudPillEl.textContent = cloud ? '클라우드 동기화됨' : '로컬 저장';
+    this.cloudPillEl.dataset.cloudState = cloud ? 'cloud' : 'local';
+    this.cloudPillEl.classList.toggle('is-cloud', cloud);
+    this.cloudPillEl.title = cloud
+      ? '익명 기기 토큰으로 클라우드(D1)에 자동 백업됩니다'
+      : '이 기기의 localStorage에 저장됩니다';
+  }
+
+  showToast(text: string): void {
+    this.toastEl.textContent = text;
+    this.toastEl.hidden = false;
+    if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => {
+      this.toastEl.hidden = true;
+      this.toastTimer = null;
+    }, 3400);
+  }
+
+  private async copyToClipboard(text: string): Promise<boolean> {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      /* permission denied / insecure context — try the legacy path */
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  private async handleShare(btn: HTMLButtonElement): Promise<void> {
+    const id = btn.dataset.shareSpace!;
+    const space = this.manager.getSpace(id);
+    if (!space || btn.disabled) return;
+    const prevLabel = btn.textContent ?? '공유';
+    btn.disabled = true;
+    btn.textContent = '공유 중…';
+    try {
+      const layout = this.manager.getLayout(id);
+      const res = await shareSpace(space, layout);
+      if (res.ok && res.shareUrl) {
+        const copied = await this.copyToClipboard(res.shareUrl);
+        this.showToast(copied ? `공유 링크가 복사되었습니다 · ${res.shareUrl}` : `공유 링크: ${res.shareUrl}`);
+        btn.textContent = '공유됨';
+        btn.classList.add('is-shared');
+        window.setTimeout(() => {
+          if (!btn.isConnected) return;
+          btn.textContent = prevLabel;
+          btn.classList.remove('is-shared');
+          btn.disabled = false;
+        }, 1800);
+        return;
+      }
+      btn.disabled = false;
+      btn.textContent = prevLabel;
+      if (res.reason === 'db_unconfigured') {
+        this.showToast('클라우드 DB 연결 후 공유 링크가 활성화됩니다');
+      } else if (res.reason === 'offline' || res.reason === 'network_error') {
+        this.showToast('오프라인 상태입니다 — 로컬 저장으로 계속 이용됩니다');
+      } else {
+        this.showToast('공유 링크를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.');
+      }
+    } catch {
+      btn.disabled = false;
+      btn.textContent = prevLabel;
+      this.showToast('공유 링크를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.');
+    }
   }
 
   /** Visual theme thumbnail cards — used by both the welcome grid and the create form. */
@@ -368,6 +470,7 @@ export class LibraryManagerDrawer implements ManagedDrawer {
           <div class="lib-card__actions">
             <button class="lib-btn lib-btn--primary" type="button" data-enter-space="${escapeHtml(space.id)}">입장</button>
             <button class="lib-btn" type="button" data-edit-space="${escapeHtml(space.id)}">편집</button>
+            <button class="lib-btn lib-btn--share" type="button" data-share-space="${escapeHtml(space.id)}">공유</button>
             <button class="lib-btn lib-btn--danger" type="button" data-delete-space="${escapeHtml(space.id)}">삭제</button>
           </div>
         </div>
@@ -427,10 +530,16 @@ export class LibraryManagerDrawer implements ManagedDrawer {
       });
     });
 
+    this.listWrap.querySelectorAll<HTMLButtonElement>('[data-share-space]').forEach((btn) => {
+      btn.addEventListener('click', () => void this.handleShare(btn));
+    });
+
     this.listWrap.querySelectorAll<HTMLButtonElement>('[data-delete-space]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.deleteSpace!;
-        this.manager.deleteSpace(id);
+        if (this.manager.deleteSpace(id)) {
+          void deleteSpaceFromCloud(id);
+        }
         this.renderLists();
       });
     });
@@ -441,6 +550,8 @@ export class LibraryManagerDrawer implements ManagedDrawer {
     this.renderLists();
     this.el.classList.add('is-open');
     this.el.setAttribute('aria-hidden', 'false');
+    /* Refresh the cloud status pill each time the drawer opens (silent when offline/unconfigured). */
+    void checkCloudHealth(true);
   }
 
   close(): void {

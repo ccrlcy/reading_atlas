@@ -1,10 +1,34 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "reading-atlas",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-31",
   "workers_dev": true,
+  // Static SPA from `vite build` → dist/. `binding: "ASSETS"` lets the worker fall back
+  // to the asset bundle; `run_worker_first` sends /api/* to the worker before the SPA
+  // `not_found_handling` can answer with index.html.
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
   }
+  // ── Cloudflare D1 (PR #12 · cloud sync & shareable links) ──────────────────
+  // D1 is intentionally NOT bound yet. The worker answers
+  //   GET /api/health → { ok: true, db: "unconfigured" }
+  // and every other /api/* route with 503 { ok: false, reason: "db_unconfigured" },
+  // so the app stays on localStorage with zero errors until you provision D1:
+  //
+  //   1) wrangler d1 create reading-atlas-db
+  //      → copy the printed database_id and paste it below (uncomment this block)
+  //   2) wrangler d1 migrations apply reading-atlas-db --remote
+  //   3) npm run build && wrangler deploy
+  //
+  // ,"d1_databases": [
+  //   {
+  //     "binding": "DB",
+  //     "database_name": "reading-atlas-db",
+  //     "database_id": "<paste database_id from `wrangler d1 create reading-atlas-db`>"
+  //   }
+  // ]
 }
