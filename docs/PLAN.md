@@ -1,6 +1,6 @@
 # Reading Atlas — 세계 도서관 · 철학 광장 마스터 기획서
 
-> 최종 업데이트: **2027-01-01** (`main` 기준 `599702b` · 라이브 Worker `ba662cc3`)  
+> 최종 업데이트: **2027-01-01** (`main` 기준 `da93e15` · 라이브 Worker `ba662cc3`)  
 > 저장소: **`ccrlcy/reading_atlas`** (공개 · **완전 독립 프로젝트** — 타 프로젝트와 코드·색상·에셋 일절 비공유)
 
 ---
@@ -23,6 +23,7 @@
 | **공동 건물 복도·번호 방문** | `classic-hall` 공동 복도(로비→복도→휴식 라운지), 번호 매긴 방 문 배정·입장/퇴장 흐름, 절차적 재질(회벽·월넛 세장·에메랄드 러너·창호·황동 스콘) | **완료 (머지)** | PR #7 (`884f17b`) |
 | **개인 방 3D 그래픽 리빌드** | 개인 방·개인 도서관 내부를 공동 건물 수준으로 재구축(3테마 플라스터·판재 마루·몰딩·창살 창·빛기둥·러그·스콘, 가구 디테일, 에디터/보행 벽 오클루전 전면 수정) | **완료 · 라이브 배포** | PR #8 (`c4f1107`) · Worker `fdb7f325` |
 | **3단계: 독서·콘텐츠 발견 시스템** | 퍼블릭 도메인 고전 **28선 · 4개 컬렉션**(스토아·동양·문학·철학), 서가 `[E]` **Shelf Collection / Book Picker**(컬렉션 탭·추천/읽은 책·제목/저자 검색), Book Reader 컬렉션 빵·같은 서가 이전/다음 책·1탭 문장 수집·`MY STUDY에서 보기`, `MY STUDY` 진도 요약·컬렉션 필·추천 미열람·`다시 읽기`, `readBookIds` 추가 호환 저장·컬렉션 라벨 MD 내보내기 | **완료 · 라이브 배포** | PR #9 (`599702b`) · Worker `ba662cc3` |
+| **ATLAS · 40 사진·도면 시각화 리빌드** | 텍스트 목록이던 `ATLAS · 40`을 뮤지엄급 시각 아카이브로 리빌드 — 도판 105컷 경량 WebP(5.9 MB)·카드 표지 썸네일 40·실제 도면 17곳 전용 뷰(원본 비율 ↔ 확대 보기), 16:10 사진 카드·`LIVE 3D`/`COMING SOON`/`도면` 배지, `전체 40`·`LIVE 3D`·`도면 보유 17` 필터·시대 탭·한/영 검색, 상세 갤러리·Wikimedia 출처 표기·프룬크잘 슬롯 정정 | **PR 제출 (미머지)** | PR #10 (`feature/atlas-visual-archive`) |
 | **다음: 리깅 캐릭터 & 디테일** | 안경 분리 A-포즈 3D 리깅 GLB 교체(`attachAnimationMixer` 연동), 모바일 우상단 메뉴 가독성 스크림, 실시간 멀티플레이(Durable Objects) | 대기 | — |
 
 ---
@@ -96,6 +97,7 @@
 - [ ] 실기기(아이폰/PC GPU) 최신 라이브 v1 체험 및 피드백 반영
 - [x] 모바일 우상단 텍스트 메뉴 가독성 페이퍼 스크림 추가 (`bf85da7`)
 - [x] 개인 도서관·상호작용·공동 건물 복도·개인 방 3D 리빌드 (PR #5~#8, `c4f1107` · Worker `fdb7f325`)
+- [x] ATLAS · 40 사진·도면 시각화 리빌드 (`feature/atlas-visual-archive`, PR #10 — 미머지)
 - [ ] 안경 분리 A-포즈 리깅 GLB(`Idle_Stand/Walk/Idle_Sit/Read_Open`) 제작 및 `attachAnimationMixer` 연동
 - [ ] 실시간 비언어 멀티플레이(Durable Objects) 및 다음 3D 도서관 씬 확장
 - [ ] 커스텀 도메인 후보 결정
@@ -162,3 +164,16 @@
 - **Reader ↔ MY STUDY 루프**: 리더에 컬렉션 빵(서가 › 컬렉션 › 책), 같은 컬렉션 안 `이전 책`/`다음 책`, 1탭 `문장 수집`, 여백 노트, `MY STUDY에서 보기`, `책장 보기` 추가. MY STUDY에 `수집한 문장 N · 열어 본 책 M / 28` 진도 요약, 컬렉션 필, 추천 미열람 3선, `다시 읽기` 추가. Markdown 내보내기는 컬렉션별 현황·서가 라벨·열어 본 책 목록으로 확장 — `src/ui/bookReader.ts`, `src/ui/journalDrawer.ts`, `src/game/journal.ts`
 - **빠른 독서 유지**: 책상/좌석 `[E]` 빠른 읽기는 그대로이며, 리더의 `책장 보기`로 같은 서가 피커를 바로 열 수 있다.
 - **검증**: `tsc --noEmit && vite build` 0 errors · Playwright 1회 패스(`1280×720` + `390×844`)로 pre-PR9 `reading_atlas_journal_v1`(readBookIds 없음) 마이그레이션·28선·피커 필터/검색·리더 수집·MY STUDY 루프·개인 방 피커·MD 내보내기 확인, 콘솔/페이지/네트워크 오류 0 (`ra-pr9-shelf-picker.png`, `ra-pr9-reader-collect.png`, `ra-pr9-study-mobile.png`)
+
+---
+
+## 10. ATLAS · 40 사진·도면 시각화 리빌드 (PR #10 `feature/atlas-visual-archive` — 미머지)
+
+텍스트 목록이던 `ATLAS · 40`을 실제 건축 도판으로 보는 **뮤지엄급 시각 아카이브**로 리빌드했다. `PeabodyScene` · `PersonalLibraryScene` · `SharedBuildingScene`과 `reading_atlas_journal_v1` · `reading_atlas_spaces_v1` 저장 스키마는 건드리지 않았다.
+
+- **경량 WebP 에셋 (`public/data/atlas-assets/`, $0)**: `data/assets/*.jpg` 105컷을 전부 WebP로 변환 — 도판 105컷(사진 최대 700px·q56, 도면 최대 1000px·q76) + 카드 표지 썸네일 40컷(420px·q62), 총 **145파일 5.90 MB**. 빌드 스크립트 `scripts/build_atlas_assets.py`로 재생성 가능
+- **도판 메타데이터 보강 (`public/data/libraries.json`)**: 기존 슬림 필드를 100% 유지한 채 사이트별 `cover`(썸네일·원본 경로·해상도·캡션·작가·라이선스·원본 링크), `views[]`(외관/내부 도판), `floorPlan`(실측 도면 17곳), `hasFloorPlan`, `licenseNotice` 추가. 프룬크잘의 `exterior-prunksaal.jpg`(실제 돔 천장화)를 `dome`(내부)으로 정정하고 진짜 외관(`exterior2`)을 `외관` 슬롯으로 승격해 표지·갤러리 순서를 바로잡음
+- **시각 카드 그리드**: 760px 에디토리얼 시트(트래버틴/서피스/먹색/에메랄드/브래스, 1px 헤어라인, 그림자 0·각진 코너 유지) · 16:10 `object-cover` 표지 사진(썸네일 `loading="lazy"`) · `LIVE 3D`(에메랄드, 피바디 1곳) / `COMING SOON`(39곳) / `도면`(브래스, 17곳) 배지 · 이름(한/영)·시대·도시/국가·연대·건축가 훅
+- **컴팩트 필터 바**: `전체 40` · `LIVE 3D` · `도면 보유 17` 칩 + 검색 입력(도서관명·국가·시대 한/영) + 기존 시대 탭(`Ancient · 4` / `Medieval / Baroque · 11` / `Modern · 20` / `Philosophy Plaza / Cafe · 5`) 유지
+- **도서관 상세 시트**: 카드 클릭 시 `← 목록으로` 에디토리얼 상세 뷰 — 도판 갤러리(외관/내부/추가 컷 전환, 캡션 + Wikimedia Commons 작가·라이선스·원본 링크), 실측 도면 17곳 전용 `FLOOR PLAN · 실측 도면` 섹션(기본 `원본 비율` 맞춤, `확대 보기` 1:1 원본 픽셀 스크롤 — 도면 클릭으로도 전환, 데스크톱은 도판+도면 스프레드), 시대·위치·건축가·규모·분위기·도판 수 스펙, 역사·열람 분위기 요약과 건축 포인트, `Visited`/`Save` 기록. 피바디에는 **`피바디 3D 입장하기 →`** CTA, 나머지 39곳에는 `COMING SOON` 안내
+- **검증**: `tsc --noEmit && vite build` 0 errors · Playwright 1회 패스(`1280×720` + `390×844`, `scripts/verify_atlas_visual_archive.py`) 54/54 통과 — 카드 40·썸네일 40·배지 1/39/17·필터/검색·상세 갤러리·도면 원본 비율↔확대 보기·출처 표기·방문/저장 `localStorage`·피바디 CTA·모바일 단일 컬럼/무오버플로 확인, 렌더된 모든 이미지 `complete && naturalWidth > 0`(0 broken), 콘솔/페이지/네트워크 오류 0 (`ra-pr10-atlas-grid.png`, `ra-pr10-atlas-detail.png`, `ra-pr10-atlas-mobile.png`)
