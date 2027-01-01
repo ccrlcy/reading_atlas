@@ -5,6 +5,7 @@ import { Overlay } from './ui/overlay';
 import { DrawerManager } from './ui/drawerManager';
 import { BookReader, type TimerSnapshot } from './ui/bookReader';
 import { JournalDrawer } from './ui/journalDrawer';
+import { CreatorStudioDrawer } from './ui/creatorStudio';
 import { ShelfPicker, type ShelfOpenOptions } from './ui/shelfPicker';
 import { AtlasDrawer } from './ui/atlasDrawer';
 import { VirtualJoystick } from './ui/joystick';
@@ -13,8 +14,9 @@ import { LibraryAudio } from './game/audio';
 import { ExploreController, type ExploreSnapshot } from './game/movement';
 import { buildPeabodyAnchors } from './game/anchors';
 import { LocalPresenceBus, PresenceHalo, type GreetingKind } from './game/social';
-import { QUOTES, countByCollection, getCollectionPosition, getQuoteIndex } from './game/quotes';
+import { QUOTES, countByCollection, getCollectionPosition, getQuoteById, getQuoteIndex } from './game/quotes';
 import * as journal from './game/journal';
+import * as creationStore from './creator/creationStore';
 import { SPACE_THEMES, type LibrarySpace, type SpaceVisibility } from './library/LibrarySpace';
 import { LibrarySpaceManager } from './library/LibrarySpaceManager';
 import { FurnitureEditor } from './library/FurnitureEditor';
@@ -32,8 +34,10 @@ import { SharedRoomBanner } from './ui/sharedRoomBanner';
 import {
   checkCloudHealth,
   fetchSharedSpace,
+  pullCreationsFromCloud,
   pullJournalFromCloud,
   pullSpacesFromCloud,
+  pushCreationToCloud,
   subscribeCloudStatus,
   syncJournalToCloud,
   syncSpacesToCloud,
@@ -68,6 +72,7 @@ let peabody!: PeabodyScene;
 let explore!: ExploreController;
 let bookReader!: BookReader;
 let journalDrawer!: JournalDrawer;
+let studioDrawer!: CreatorStudioDrawer;
 let shelfPicker!: ShelfPicker;
 let atlasDrawer!: AtlasDrawer;
 let presenceBar!: PresenceBar;
@@ -121,7 +126,17 @@ bookReader = new BookReader(uiRoot, drawers, audio, {
 });
 
 journalDrawer = new JournalDrawer(uiRoot, drawers, {
-  onOpenPassage: (index) => bookReader.openAt(index)
+  onOpenPassage: (index) => bookReader.openAt(index),
+  onDevelopQuote: (quoteId) => {
+    const quote = getQuoteById(quoteId);
+    if (!quote) return;
+    studioDrawer.openFromQuote(quote);
+    drawers.open('studio');
+  }
+});
+
+studioDrawer = new CreatorStudioDrawer(uiRoot, drawers, {
+  onMutate: () => scheduleCloudSync(600)
 });
 
 shelfPicker = new ShelfPicker(uiRoot, drawers, {
@@ -539,6 +554,7 @@ async function runCloudSync(): Promise<void> {
   try {
     await syncSpacesToCloud(collectSpaceBundles());
     await syncJournalToCloud(journal.loadJournal());
+    await syncCreationsToCloud();
   } finally {
     cloudSyncRunning = false;
     if (cloudSyncQueued) {
@@ -555,6 +571,18 @@ function scheduleCloudSync(delay = 1200): void {
     cloudSyncTimer = null;
     void runCloudSync();
   }, delay);
+}
+
+/** Pushes every creation with unpushed local changes (POST first time, PUT afterwards). */
+async function syncCreationsToCloud(): Promise<void> {
+  const creations = creationStore.loadCreations();
+  for (const creation of creations) {
+    if (creation.cloudSyncedAt && creation.cloudVersion >= creation.currentVersion) continue;
+    const res = await pushCreationToCloud(creation, creation.cloudVersion > 0);
+    if (res.ok) {
+      creationStore.markCreationSynced(creation.id, res.currentVersion ?? creation.currentVersion);
+    }
+  }
 }
 
 function applyCloudReady(health: CloudHealth): void {
@@ -593,6 +621,11 @@ async function initCloudSync(): Promise<void> {
       journal.importJournal(pulledJournal.journal);
     }
   }
+
+  const pulledCreations = await pullCreationsFromCloud();
+  if (pulledCreations.ok && pulledCreations.creations.length > 0) {
+    creationStore.mergeCloudCreations(pulledCreations.creations);
+  }
   await runCloudSync();
 }
 
@@ -602,6 +635,9 @@ const libraryDrawer = new LibraryManagerDrawer(uiRoot, drawers, spaceManager, {
 
 spaceManager.subscribe(() => scheduleCloudSync());
 journal.subscribeJournal(() => scheduleCloudSync());
+creationStore.subscribeCreations(() => {
+  if (creationStore.hasUnsyncedCreations()) scheduleCloudSync(600);
+});
 subscribeCloudStatus((health) => applyCloudReady(health));
 
 drawers.register({
@@ -612,6 +648,7 @@ drawers.register({
 });
 drawers.register(bookReader);
 drawers.register(journalDrawer);
+drawers.register(studioDrawer);
 drawers.register(shelfPicker);
 drawers.register(atlasDrawer);
 drawers.register(libraryDrawer);
@@ -835,6 +872,11 @@ interface DebugApi {
   };
   catalog: () => { total: number; collections: Record<string, number>; ids: string[] };
   study: () => ReturnType<JournalDrawer['getDebugState']>;
+  studio: {
+    state: () => ReturnType<CreatorStudioDrawer['getDebugState']>;
+    open: () => void;
+    openFromQuote: (quoteId: string) => boolean;
+  };
   shelf: {
     open: (opts?: ShelfOpenOptions) => void;
     close: () => void;
@@ -995,6 +1037,17 @@ const api: DebugApi = {
     ids: QUOTES.map((q) => q.id)
   }),
   study: () => journalDrawer.getDebugState(),
+  studio: {
+    state: () => studioDrawer.getDebugState(),
+    open: () => drawers.open('studio'),
+    openFromQuote: (quoteId) => {
+      const quote = getQuoteById(quoteId);
+      if (!quote) return false;
+      studioDrawer.openFromQuote(quote);
+      drawers.open('studio');
+      return true;
+    }
+  },
   shelf: {
     open: (opts) => shelfPicker.openWith(opts ?? {}),
     close: () => {

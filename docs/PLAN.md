@@ -1,6 +1,6 @@
 # Reading Atlas — 세계 도서관 · 철학 광장 마스터 기획서
 
-> 최종 업데이트: **2027-01-01** (`main` 기준 `dfc9227` · 라이브 Worker `95f37230`)  
+> 최종 업데이트: **2027-01-01** (`main` 기준 `be05ace` · **PR #13 `feature/creator-studio` 오픈 — 머지·배포 대기** · 라이브 Worker `95f37230`)  
 > 저장소: **`ccrlcy/reading_atlas`** (공개 · **완전 독립 프로젝트** — 타 프로젝트와 코드·색상·에셋 일절 비공유)
 
 ---
@@ -26,6 +26,7 @@
 | **ATLAS · 40 사진·도면 시각화 리빌드** | 텍스트 목록이던 `ATLAS · 40`을 뮤지엄급 시각 아카이브로 리빌드 — 도판 105컷 경량 WebP(5.9 MB)·카드 표지 썸네일 40·실제 도면 17곳 전용 뷰(원본 비율 ↔ 확대 보기), 16:10 사진 카드·`LIVE 3D`/`COMING SOON`/`도면` 배지, `전체 40`·`LIVE 3D`·`도면 보유 17` 필터·시대 탭·한/영 검색, 상세 갤러리·Wikimedia 출처 표기·프룬크잘 슬롯 정정 | **완료 · 라이브 배포** | PR #10 (`f4d543b`) · Worker `de1c0125` |
 | **MY LIBRARY 진입 UX 개선** | 첫 실행(0개) 환영 카드 — 실제 3D 룸 캡처 3종 WebP 테마 미리보기·원탭 빠른 시작(클래식 서재 / 공동 건물 개인 방 / 직접 설정)·생성 폼 비주얼 테마 썸네일 선택·기존 카드 테마 썸네일 | **완료 · 라이브 배포** | PR #11 (`2ddda05`) · Worker `421f941d` |
 | **D1 클라우드 동기화 · 공유 링크** | Cloudflare Workers + D1 백엔드(`worker/index.ts` · `migrations/0001_init.sql`), 익명 SHA-256 기기 토큰(`X-Owner-Token`)으로 개인 공간·독서 일지 백업/동기화, 8자 `share_slug` 읽기 전용 `/?room=<slug>` 방문·`내 서재로 복제하기`, MY LIBRARY `공유` 버튼·상태 필(`로컬 저장`/`클라우드 동기화됨`), D1 미바인딩/오프라인 시 localStorage 무오류 폴백 · **Cloudflare D1 Free `reading-atlas-db` 연결(`DB`) · `0001_init.sql` 적용 · 라이브 API 스모크 통과** | **완료 · 라이브 배포** | PR #12 (`dfc9227`) · Worker `95f37230` |
+| **CREATOR STUDIO (M8 Phase 1)** | 문장에서 글로 — 6종 창작물(`quote`·`margin_note`·`impression`·`review`·`essay`·`recommendation`), D1 `creations`·`creation_versions`·`creation_sources` + REST API 6 라우트(소유자 격리 `403`), 로컬 `reading_atlas_creations_v1` 저장 + D1 동기화(오프라인/미설정 무오류 폴백), 에디토리얼 Studio 드로어(목록/편집/버전 기록), MY STUDY `글로 발전시키기 →` | **PR 오픈 (머지·배포 대기)** | PR #13 (`feature/creator-studio`) |
 | **다음: 리깅 캐릭터 & 디테일** | 안경 분리 A-포즈 3D 리깅 GLB 교체(`attachAnimationMixer` 연동), 모바일 우상단 메뉴 가독성 스크림, 실시간 멀티플레이(Durable Objects) | 대기 | — |
 
 ---
@@ -102,6 +103,8 @@
 - [x] ATLAS · 40 사진·도면 시각화 리빌드 (PR #10 머지 `f4d543b` · Worker `de1c0125` 라이브 배포)
 - [x] MY LIBRARY 진입 UX 개선 (PR #11 머지 `2ddda05` · Worker `421f941d` 라이브 배포)
 - [x] D1 클라우드 동기화 · 공유 링크 (PR #12 머지 `dfc9227` · D1 `reading-atlas-db` 바인딩 · Worker `95f37230` 라이브 배포)
+- [ ] CREATOR STUDIO (PR #13 `feature/creator-studio`) **머지** — 브랜치 푸시·PR 오픈까지 완료, 머지·배포는 운영자 확인 후 (`main` `be05ace` 기준)
+- [ ] **원격 D1 `reading-atlas-db` 마이그레이션 `migrations/0002_creator_studio.sql` 적용 대기** — 머지 후 `wrangler d1 migrations apply reading-atlas-db --remote` → `wrangler deploy` 전까지 라이브 `/api/creations*` 는 `503 db_unconfigured` 로컬 폴백
 - [ ] 안경 분리 A-포즈 리깅 GLB(`Idle_Stand/Walk/Idle_Sit/Read_Open`) 제작 및 `attachAnimationMixer` 연동
 - [ ] 실시간 비언어 멀티플레이(Durable Objects) 및 다음 3D 도서관 씬 확장
 - [ ] 커스텀 도메인 후보 결정
@@ -216,3 +219,23 @@
   - **`reading-atlas` Worker만** `wrangler deploy` — Version ID **`95f37230-9b61-4b4c-8ad4-b8f0f6c1ee05`**, `https://reading-atlas.ccrlcy.workers.dev` (다른 Worker·프로젝트 미접촉)
   - **라이브 스모크 테스트 통과**: `GET /api/health` → `200 {"ok":true,"db":"d1"}` · `GET /` → `200`, SHA256 이 로컬 `dist/index.html` 과 일치 · `PUT /api/spaces/smoke-test-room` → `200` · `POST .../share` → `200` + `shareSlug` · `GET /api/share/<slug>` → `200`(owner 필드·토큰 미노출) · `DELETE /api/spaces/smoke-test-room` → `200` → `GET /api/share/<slug>` `404` · `/data/libraries.json` · `/models/reader_male.glb` `200` · 정리 후 D1 `spaces` 0행 · `journals` 0행
 - **검증**: `tsc --noEmit` + `tsc --noEmit -p tsconfig.worker.json` + `vite build` **0 errors** · `node scripts/verify_d1_cloud_sync.mjs` (in-memory D1 mock, **54/54** — health·전 라우트 503 폴백·토큰 401·owner 403 격리·slug 생성/재사용·비공개 필드 제거·413/400·journal·ASSETS 폴백·마이그레이션/`wrangler.jsonc` 스키마) · `python3 scripts/verify_d1_share_ui.py` Playwright **55/55** (데스크톱 `1280×720` + 모바일 `390×844` — 상태 필 전환·미설정 토스트·클라우드 공유 PUT/POST·클립보드·배너·읽기 전용·복제·오류 배너·오프라인 무오류, 콘솔/페이지/네트워크 오류 0) · 스크린샷 `/workspace/browser/ra-pr12-mylibrary-share.png`, `/workspace/browser/ra-pr12-shared-visit.png`
+
+---
+
+## 13. CREATOR STUDIO — M8 Phase 1 (PR #13 · 브랜치 `feature/creator-studio` · 머지·배포 대기)
+
+`main`(`be05ace`, PR #12 라이브)에서 분기한 **문장에서 글로** — 수집한 문장과 생각을 6종의 구조화된 창작물로 쓰고, 버전과 출처를 함께 보존해 D1(로컬 폴백)에 저장하는 창작 스튜디오다. 스펙 단일 기준 문서는 **[`CREATOR_STUDIO_SPEC.md`](CREATOR_STUDIO_SPEC.md)** (PR #13~#17 로드맵 분리 · 6종 타입 · D1 스키마 · REST 계약 · 소유권 보안 · MY STUDY 연동). **캐릭터·애니메이션·결제 작업 없음.** 머지·Cloudflare 배포·원격 D1 마이그레이션은 하지 않았다.
+
+- **D1 마이그레이션 (`migrations/0002_creator_studio.sql`)**: 기존 `spaces` · `journals` 무변경. `creations`(id PK · owner_hash · kind · title · body · status DEFAULT `'draft'` · current_version DEFAULT 1 · created_at · updated_at) + `creation_versions`(id PK · creation_id · version_number · title · body · created_at · `UNIQUE(creation_id, version_number)`) + `creation_sources`(id PK · creation_id · book_id · quote_id · author_name · book_title · excerpt · created_at) + 인덱스 `idx_creations_owner_updated(owner_hash, updated_at DESC)` · `idx_creation_versions_creation(creation_id, version_number DESC)` · `idx_creation_sources_creation(creation_id)`
+- **Worker API (`worker/index.ts`)** — 기존 `hashOwnerToken`/`sha256Hex`(X-Owner-Token ≥16자) · `env.DB` 미바인딩 시 `503 db_unconfigured` 재사용:
+  - `GET /api/creations` (선택 `?kind=`, `sourceCount` 포함) · `POST /api/creations` (v1 스냅샷 + `sources[]`, 요청 ≤ 64 KB · 제목 ≤ 200자 · kind 검증, 중복 id 같은 소유자 `409 creation_exists` / 타인 `403`) · `GET /api/creations/:id` (소유자 검증 + `sources[]`) · `PUT /api/creations/:id` (title·body 변경 시에만 `current_version+1` + 새 버전 행, `sources[]` 필드가 있을 때만 교체) · `DELETE /api/creations/:id` (버전·출처 자식 행 먼저 삭제) · `GET /api/creations/:id/versions` (최신순)
+  - 소유자 격리 `403 forbidden` (읽기·수정·삭제·버전) · `400/401/403/404/405/409/413/503` · 응답에 `owner_hash` 절대 미포함
+- **클라이언트 (`src/creator/types.ts` · `src/creator/creationStore.ts` · `src/sync/cloudSync.ts`)**: `localStorage['reading_atlas_creations_v1']` 단일 문서(기존 `reading_atlas_journal_v1` · `reading_atlas_spaces_v1` 무변경). 6종 한/영 라벨(`quote` 수집 문장 · `margin_note` 여백 노트 · `impression` 독서 감상 · `review` 서평 · `essay` 에세이 · `recommendation` 추천 도서). 전체 버전 이력 로컬 보존 + `db === 'd1'` 일 때 `pushCreationToCloud`(첫 동기화 POST → 이후 PUT) · `deleteCreationFromCloud` · 시작 시 `pullCreationsFromCloud` 병합. 오프라인/미설정에서 예외·콘솔·네트워크 오류 0의 조용한 로컬 폴백
+- **에디토리얼 UI (`src/ui/creatorStudio.ts` · `src/ui/journalDrawer.ts` · `src/ui/overlay.ts` · `src/main.ts` · `src/style.css`)**:
+  - 상단 내비 **`STUDIO`** 버튼(`#btn-studio`, 1280×720·390×844 모두 겹침/잘림 0 — 761~1400px 구간 내비 간격·폰트 미세 조정)
+  - **목록 뷰**: 종류 필터 칩(`전체` + 6종, 개수) · `+ 새 글 쓰기` 에메랄드 CTA · 상태 필(`로컬 저장` / `클라우드 동기화됨`) · 창작물 카드(종류 배지 · 제목 · 발췌 · `v1`/`v2` · `출처 N` 배지 · `편집`/`삭제`)
+  - **편집 뷰**: 종류 선택 칩 · 제목 입력 · 구조화 출처 카드(제거 `×` / `+ 출처 추가` — MY STUDY 수집 문장에서 선택) · 본문 에디터(글자 수) · `저장`(생성→v1, 제목·본문 변경 시 다음 버전) · `버전 기록` 패널(v2→v1 최신순, 현재 표시) · `← 목록으로`
+  - **MY STUDY 연동**: 수집한 문장 카드마다 **`글로 발전시키기 →`** — 클릭 시 Studio 편집 뷰가 `kind: 'margin_note'` · 제목(`작품명 · 저자`) · 문장+책/저자 출처 카드 · 부드러운 시작 문구로 미리 채워져 열림
+  - 팔레트 `#F5F3EE` / `#FFFFFF` / `#1F1D1A` / `#1E4D3B` / `#B88A44`, 1px 헤어라인, 그림자 0, CSS 변수 경유로 Dusk 테마 자동 지원
+- **검증**: `tsc --noEmit` + `tsc --noEmit -p tsconfig.worker.json` + `vite build` **0 errors** · `node scripts/verify_creator_api.mjs` (in-memory D1 mock, **78/78** — 6 라우트 전부 · PUT 버전 증가 · 출처 저장/교체 · 소유자 A/B `403` 격리 · `400/401/404/405/409/413/503` · 캐스케이드 삭제 · `0002` 스키마 · journal 회귀) · `python3 scripts/verify_creator_studio_ui.py` Playwright **79/79** (데스크톱 `1280×720` + 모바일 `390×844` — MY STUDY → 발전시키기 → 사전 채움 편집기 → 저장 v1 → 수정·저장 v2 → `버전 기록` v2/v1 → 목록 카드 → 필터/새 글/출처 추가/삭제 → D1 POST/PUT/DELETE 목 검증, 콘솔·페이지·네트워크 오류 0) · 스크린샷 `/workspace/browser/ra-pr13-studio-list.png` · `/workspace/browser/ra-pr13-studio-editor.png` · `/workspace/browser/ra-pr13-studio-mobile.png`
+- **배포 메모 (머지 후 운영자 단계, PR #13 에서는 미실행)**: `wrangler d1 migrations apply reading-atlas-db --remote` 로 `0002_creator_studio.sql` 적용 → `wrangler deploy`(`reading-atlas` Worker만). 적용 전까지 라이브 `/api/creations*` 는 `503 db_unconfigured` → 클라이언트는 localStorage로 조용히 폴백
