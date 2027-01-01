@@ -12,23 +12,16 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
-  }
+  },
   // ── Cloudflare D1 (PR #12 · cloud sync & shareable links) ──────────────────
-  // D1 is intentionally NOT bound yet. The worker answers
-  //   GET /api/health → { ok: true, db: "unconfigured" }
-  // and every other /api/* route with 503 { ok: false, reason: "db_unconfigured" },
-  // so the app stays on localStorage with zero errors until you provision D1:
-  //
-  //   1) wrangler d1 create reading-atlas-db
-  //      → copy the printed database_id and paste it below (uncomment this block)
-  //   2) wrangler d1 migrations apply reading-atlas-db --remote
-  //   3) npm run build && wrangler deploy
-  //
-  // ,"d1_databases": [
-  //   {
-  //     "binding": "DB",
-  //     "database_name": "reading-atlas-db",
-  //     "database_id": "<paste database_id from `wrangler d1 create reading-atlas-db`>"
-  //   }
-  // ]
+  // D1 Free database `reading-atlas-db` provisioned 2027-01-01; migration
+  // `migrations/0001_init.sql` applied (spaces · journals · indexes).
+  //   GET /api/health → { ok: true, db: "d1" }
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "reading-atlas-db",
+      "database_id": "3744e740-2a7f-4e5d-8f57-53d5f100c778"
+    }
+  ]
 }

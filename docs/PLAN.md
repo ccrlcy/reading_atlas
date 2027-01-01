@@ -1,6 +1,6 @@
 # Reading Atlas — 세계 도서관 · 철학 광장 마스터 기획서
 
-> 최종 업데이트: **2027-01-01** (`main` 기준 `2ddda05` · 라이브 Worker `421f941d`)  
+> 최종 업데이트: **2027-01-01** (`main` 기준 `dfc9227` · 라이브 Worker `95f37230`)  
 > 저장소: **`ccrlcy/reading_atlas`** (공개 · **완전 독립 프로젝트** — 타 프로젝트와 코드·색상·에셋 일절 비공유)
 
 ---
@@ -25,7 +25,7 @@
 | **3단계: 독서·콘텐츠 발견 시스템** | 퍼블릭 도메인 고전 **28선 · 4개 컬렉션**(스토아·동양·문학·철학), 서가 `[E]` **Shelf Collection / Book Picker**(컬렉션 탭·추천/읽은 책·제목/저자 검색), Book Reader 컬렉션 빵·같은 서가 이전/다음 책·1탭 문장 수집·`MY STUDY에서 보기`, `MY STUDY` 진도 요약·컬렉션 필·추천 미열람·`다시 읽기`, `readBookIds` 추가 호환 저장·컬렉션 라벨 MD 내보내기 | **완료 · 라이브 배포** | PR #9 (`599702b`) · Worker `ba662cc3` |
 | **ATLAS · 40 사진·도면 시각화 리빌드** | 텍스트 목록이던 `ATLAS · 40`을 뮤지엄급 시각 아카이브로 리빌드 — 도판 105컷 경량 WebP(5.9 MB)·카드 표지 썸네일 40·실제 도면 17곳 전용 뷰(원본 비율 ↔ 확대 보기), 16:10 사진 카드·`LIVE 3D`/`COMING SOON`/`도면` 배지, `전체 40`·`LIVE 3D`·`도면 보유 17` 필터·시대 탭·한/영 검색, 상세 갤러리·Wikimedia 출처 표기·프룬크잘 슬롯 정정 | **완료 · 라이브 배포** | PR #10 (`f4d543b`) · Worker `de1c0125` |
 | **MY LIBRARY 진입 UX 개선** | 첫 실행(0개) 환영 카드 — 실제 3D 룸 캡처 3종 WebP 테마 미리보기·원탭 빠른 시작(클래식 서재 / 공동 건물 개인 방 / 직접 설정)·생성 폼 비주얼 테마 썸네일 선택·기존 카드 테마 썸네일 | **완료 · 라이브 배포** | PR #11 (`2ddda05`) · Worker `421f941d` |
-| **D1 클라우드 동기화 · 공유 링크** | Cloudflare Workers + D1 백엔드(`worker/index.ts` · `migrations/0001_init.sql`), 익명 SHA-256 기기 토큰(`X-Owner-Token`)으로 개인 공간·독서 일지 백업/동기화, 8자 `share_slug` 읽기 전용 `/?room=<slug>` 방문·`내 서재로 복제하기`, MY LIBRARY `공유` 버튼·상태 필(`로컬 저장`/`클라우드 동기화됨`), D1 미바인딩/오프라인 시 localStorage 무오류 폴백 | **PR 제출 (미머지 · D1 프로비저닝 후 배포)** | PR #12 (`feature/d1-cloud-sync-share`) |
+| **D1 클라우드 동기화 · 공유 링크** | Cloudflare Workers + D1 백엔드(`worker/index.ts` · `migrations/0001_init.sql`), 익명 SHA-256 기기 토큰(`X-Owner-Token`)으로 개인 공간·독서 일지 백업/동기화, 8자 `share_slug` 읽기 전용 `/?room=<slug>` 방문·`내 서재로 복제하기`, MY LIBRARY `공유` 버튼·상태 필(`로컬 저장`/`클라우드 동기화됨`), D1 미바인딩/오프라인 시 localStorage 무오류 폴백 · **Cloudflare D1 Free `reading-atlas-db` 연결(`DB`) · `0001_init.sql` 적용 · 라이브 API 스모크 통과** | **완료 · 라이브 배포** | PR #12 (`dfc9227`) · Worker `95f37230` |
 | **다음: 리깅 캐릭터 & 디테일** | 안경 분리 A-포즈 3D 리깅 GLB 교체(`attachAnimationMixer` 연동), 모바일 우상단 메뉴 가독성 스크림, 실시간 멀티플레이(Durable Objects) | 대기 | — |
 
 ---
@@ -101,7 +101,7 @@
 - [x] 개인 도서관·상호작용·공동 건물 복도·개인 방 3D 리빌드 (PR #5~#8, `c4f1107` · Worker `fdb7f325`)
 - [x] ATLAS · 40 사진·도면 시각화 리빌드 (PR #10 머지 `f4d543b` · Worker `de1c0125` 라이브 배포)
 - [x] MY LIBRARY 진입 UX 개선 (PR #11 머지 `2ddda05` · Worker `421f941d` 라이브 배포)
-- [ ] D1 클라우드 동기화 · 공유 링크 (`feature/d1-cloud-sync-share`, PR #12 — 리뷰 대기 · 배포 시 `wrangler d1 create` + 마이그레이션 필요)
+- [x] D1 클라우드 동기화 · 공유 링크 (PR #12 머지 `dfc9227` · D1 `reading-atlas-db` 바인딩 · Worker `95f37230` 라이브 배포)
 - [ ] 안경 분리 A-포즈 리깅 GLB(`Idle_Stand/Walk/Idle_Sit/Read_Open`) 제작 및 `attachAnimationMixer` 연동
 - [ ] 실시간 비언어 멀티플레이(Durable Objects) 및 다음 3D 도서관 씬 확장
 - [ ] 커스텀 도메인 후보 결정
@@ -195,12 +195,12 @@
 
 ---
 
-## 12. D1 클라우드 동기화 · 공유 링크 (PR #12 `feature/d1-cloud-sync-share` — 리뷰 대기 · D1 프로비저닝 후 배포)
+## 12. D1 클라우드 동기화 · 공유 링크 (PR #12 `dfc9227` 머지 · D1 `reading-atlas-db` 연결 · Worker `95f37230` 라이브 배포)
 
 로그인 없이(`$0` Cloudflare Workers Free + D1 Free) 개인 서재와 독서 일지를 익명으로 백업·동기화하고, 개인 공간을 읽기 전용 링크 `/?room=<slug>`로 공유할 수 있는 백엔드·클라이언트 모듈·최소 UI 통합이다. `PeabodyScene` · `PersonalLibraryScene` · `SharedBuildingScene`, `reading_atlas_spaces_v1` · `reading_atlas_journal_v1` 스키마는 그대로이며, D1 이 아직 바인딩되지 않아도 전부 `localStorage`로 무오류 폴백한다.
 
 - **D1 마이그레이션 (`migrations/0001_init.sql`)**: `spaces`(id PK · owner_hash · share_slug UNIQUE · visibility DEFAULT `'private'` · title · theme_id · space_type · payload_json · updated_at · created_at) + `journals`(owner_hash PK · payload_json · updated_at) + `idx_spaces_owner_hash` · `idx_spaces_share_slug` 인덱스
-- **Worker (`worker/index.ts`) + `wrangler.jsonc`**: `main: worker/index.ts`, `assets: { directory: "./dist", binding: "ASSETS", not_found_handling: "single-page-application", run_worker_first: ["/api/*"] }`. D1 은 **주석 처리된 `d1_databases` 템플릿**(가짜 `database_id` 없음)만 두었고, `env.DB` 가 없으면 `/api/health` 는 `200 { ok: true, db: "unconfigured" }`, 나머지 `/api/*` 는 `503 { ok: false, reason: "db_unconfigured" }` 로 응답
+- **Worker (`worker/index.ts`) + `wrangler.jsonc`**: `main: worker/index.ts`, `assets: { directory: "./dist", binding: "ASSETS", not_found_handling: "single-page-application", run_worker_first: ["/api/*"] }`. D1 은 **`d1_databases` 바인딩 `DB` → `reading-atlas-db` (`database_id` `3744e740-2a7f-4e5d-8f57-53d5f100c778`)** 로 연결되어 라이브에서 `GET /api/health` 가 `200 { ok: true, db: "d1" }` 로 응답한다. (`env.DB` 가 없는 환경에서는 기존대로 `/api/health` → `{ ok: true, db: "unconfigured" }`, 나머지 `/api/*` → `503 { ok: false, reason: "db_unconfigured" }` 폴백)
   - `GET /api/health` · `GET /api/spaces` · `PUT /api/spaces/:id`(≤128 KB) · `DELETE /api/spaces/:id` · `POST /api/spaces/:id/share`(8자 영숫자 `share_slug` 생성/재사용, `visibility='unlisted'`) · `GET /api/share/:slug`(공개 읽기 전용, `owner_hash`/`ownerId` 제외) · `GET/PUT /api/journal`(≤256 KB)
   - `X-Owner-Token`(≥16자)은 Web Crypto SHA-256 hex 로 해시한 `owner_hash` 만 저장하며, 타인 소유 공간 수정·삭제·공유 시도는 `403 forbidden`. `400/401/403/404/413/503` 오류 코드와 `payload_json` 새니타이즈(유효 가구 12종 외 제거, 최대 64개 배치, `ownerId` 제거)
 - **클라이언트 (`src/sync/cloudSync.ts`)**: `localStorage['reading_atlas_owner_v1']`에 `crypto.randomUUID()` 익명 토큰 1회 생성·보관, `checkCloudHealth` · `syncSpacesToCloud` · `pullSpacesFromCloud` · `shareSpace` · `fetchSharedSpace` · `syncJournalToCloud` · `deleteSpaceFromCloud` · `pullJournalFromCloud`. 오프라인(`navigator.onLine === false`)·미설정·비정상 응답에서 예외/콘솔 로그 없이 `{ ok: false }` 로 조용히 폴백
@@ -209,12 +209,10 @@
   - 공간 카드 `공유` 버튼: D1 활성이면 최신 공간·배치를 PUT 후 `POST .../share` → `/?room=<slug>` 절대 URL 클립보드 복사 + 토스트 + `공유됨`; 미바인딩이면 `"클라우드 DB 연결 후 공유 링크가 활성화됩니다"` 토스트(네트워크 요청 없음)
   - `/?room=<slug>` 진입: 공유 서재를 **읽기 전용 방문 모드**로 3D 입장 — 편집 HUD 없이 상단 에디토리얼 배너(`SHARED READING ROOM · 읽기 전용` · 서재 제목 · `공유된 서재 (읽기 전용)` · `내 서재로 복제하기` · `피바디로 돌아가기`), 터치 조이스틱·`[E]/TAP` 프롬프트 유지. 복제 시 배치 8점을 그대로 가져와 내 소유 `PRIVATE` 서재(`<제목> (복제)`)로 저장 후 입장. 없는/잘못된 슬러그는 오류 배너 + `피바디로 돌아가기`
   - 백그라운드 동기화: 클라우드 활성 시 공간 변경·일지 변경을 디바운스해 자동 PUT, 시작 시 클라우드에만 있는 더 최신 공간·빈 로컬 일지 복원
-- **배포 절차 (D1 프로비저닝 — 아직 실행하지 않음 · 라이브 D1 DB 미생성)**
-  ```bash
-  wrangler d1 create reading-atlas-db
-  # 출력된 database_id 를 wrangler.jsonc 의 주석 처리된 d1_databases 블록에 붙여넣고 주석 해제
-  wrangler d1 migrations apply reading-atlas-db --remote
-  npm run build
-  wrangler deploy
-  ```
+- **D1 프로비저닝 · 라이브 배포 (2027-01-01 완료 · $0 Cloudflare Free)**
+  - D1 Free 데이터베이스 **`reading-atlas-db`** 생성 (`database_id` `3744e740-2a7f-4e5d-8f57-53d5f100c778`, 계정 `3591b830bebd5af75a4fff8805f03c0a`)
+  - `migrations/0001_init.sql` 원격 적용 완료 — `spaces` · `journals` 테이블 + `idx_spaces_owner_hash` · `idx_spaces_share_slug` 인덱스 + `d1_migrations` 에 `0001_init.sql` 기록 (대시보드 D1 콘솔에서 실행; 배포용 `CLOUDFLARE_API_TOKEN` 에 D1 편집 권한이 없어 `wrangler d1` CLI 대신 콘솔 사용)
+  - `wrangler.jsonc` 에 `d1_databases: [{ binding: "DB", database_name: "reading-atlas-db", database_id: "3744e740-2a7f-4e5d-8f57-53d5f100c778" }]` 반영 · `tsc --noEmit` / `tsc --noEmit -p tsconfig.worker.json` / `vite build` **0 errors**
+  - **`reading-atlas` Worker만** `wrangler deploy` — Version ID **`95f37230-9b61-4b4c-8ad4-b8f0f6c1ee05`**, `https://reading-atlas.ccrlcy.workers.dev` (다른 Worker·프로젝트 미접촉)
+  - **라이브 스모크 테스트 통과**: `GET /api/health` → `200 {"ok":true,"db":"d1"}` · `GET /` → `200`, SHA256 이 로컬 `dist/index.html` 과 일치 · `PUT /api/spaces/smoke-test-room` → `200` · `POST .../share` → `200` + `shareSlug` · `GET /api/share/<slug>` → `200`(owner 필드·토큰 미노출) · `DELETE /api/spaces/smoke-test-room` → `200` → `GET /api/share/<slug>` `404` · `/data/libraries.json` · `/models/reader_male.glb` `200` · 정리 후 D1 `spaces` 0행 · `journals` 0행
 - **검증**: `tsc --noEmit` + `tsc --noEmit -p tsconfig.worker.json` + `vite build` **0 errors** · `node scripts/verify_d1_cloud_sync.mjs` (in-memory D1 mock, **54/54** — health·전 라우트 503 폴백·토큰 401·owner 403 격리·slug 생성/재사용·비공개 필드 제거·413/400·journal·ASSETS 폴백·마이그레이션/`wrangler.jsonc` 스키마) · `python3 scripts/verify_d1_share_ui.py` Playwright **55/55** (데스크톱 `1280×720` + 모바일 `390×844` — 상태 필 전환·미설정 토스트·클라우드 공유 PUT/POST·클립보드·배너·읽기 전용·복제·오류 배너·오프라인 무오류, 콘솔/페이지/네트워크 오류 0) · 스크린샷 `/workspace/browser/ra-pr12-mylibrary-share.png`, `/workspace/browser/ra-pr12-shared-visit.png`
