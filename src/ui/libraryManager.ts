@@ -160,7 +160,14 @@ export class LibraryManagerDrawer implements ManagedDrawer {
     this.visSelect.value = 'PRIVATE';
     this.errorEl.hidden = true;
     this.formWrap.hidden = false;
-    this.nameInput.focus();
+    const appEl = document.getElementById('app');
+    if (appEl) appEl.scrollLeft = 0;
+    window.setTimeout(() => {
+      if (this.openState && !this.formWrap.hidden) {
+        this.nameInput.focus({ preventScroll: true });
+        if (appEl) appEl.scrollLeft = 0;
+      }
+    }, 280);
   }
 
   private closeCreateForm(): void {
