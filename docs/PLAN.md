@@ -1,11 +1,11 @@
 # Reading Atlas — 세계 도서관 · 철학 광장 마스터 기획서
 
-> 최종 업데이트: **2027-01-01** (`main` 기준 `b6e3f96` · **PR #13 머지 `0d4a663` · D1 `0002_creator_studio.sql` 적용** · **PR #14 머지 `49397d3` · 라이브 Worker `e6d7d64c`** · **PR #15 `feature/personal-exhibition` OPEN — D1 `0003_personal_exhibitions.sql` · Worker 배포 대기**)  
+> 최종 업데이트: **2027-01-02** (`main` 기준 `b013162` · **PR #13 머지 `0d4a663` · D1 `0002_creator_studio.sql` 적용** · **PR #14 머지 `49397d3` · 라이브 Worker `e6d7d64c`** · **PR #15 머지 `b013162` · D1 `0003_personal_exhibitions.sql` 적용 · 라이브 Worker `39ee003c`**)  
 > 저장소: **`ccrlcy/reading_atlas`** (공개 · **완전 독립 프로젝트** — 타 프로젝트와 코드·색상·에셋 일절 비공유)
 
 ---
 
-## 0. 현재 진행 현황 (2027-01-01 기준)
+## 0. 현재 진행 현황 (2027-01-02 기준)
 
 | 단계 | 내용 | 상태 | 커밋 / PR |
 | --- | --- | --- | --- |
@@ -28,7 +28,7 @@
 | **D1 클라우드 동기화 · 공유 링크** | Cloudflare Workers + D1 백엔드(`worker/index.ts` · `migrations/0001_init.sql`), 익명 SHA-256 기기 토큰(`X-Owner-Token`)으로 개인 공간·독서 일지 백업/동기화, 8자 `share_slug` 읽기 전용 `/?room=<slug>` 방문·`내 서재로 복제하기`, MY LIBRARY `공유` 버튼·상태 필(`로컬 저장`/`클라우드 동기화됨`), D1 미바인딩/오프라인 시 localStorage 무오류 폴백 · **Cloudflare D1 Free `reading-atlas-db` 연결(`DB`) · `0001_init.sql` 적용 · 라이브 API 스모크 통과** | **완료 · 라이브 배포** | PR #12 (`dfc9227`) · Worker `95f37230` |
 | **CREATOR STUDIO (M8 Phase 1)** | 문장에서 글로 — 6종 창작물(`quote`·`margin_note`·`impression`·`review`·`essay`·`recommendation`), D1 `creations`·`creation_versions`·`creation_sources` + REST API 6 라우트(소유자 격리 `403`), 로컬 `reading_atlas_creations_v1` 저장 + D1 동기화(오프라인/미설정 무오류 폴백), 에디토리얼 Studio 드로어(목록/편집/버전 기록), MY STUDY `글로 발전시키기 →` · **D1 `0002_creator_studio.sql` 적용 · 라이브 API 스모크 통과** | **완료 · 라이브 배포** | PR #13 (`0d4a663`) · Worker `50496e40` |
 | **v4 리깅 캐릭터 (남·여 20대)** | Tripo HD → 리토폴로지 80k → **Mixamo 자동 리깅(65 `mixamorig:*` 본 + 스킨)** → glTF-Transform 경량화: 남 `reader_male.glb`(51,974 tris · 3,023,088 B · 1.70 m), 여 `reader_female.glb`(51,996 tris · 3,769,760 B · 1.62 m, UV 정정본), 3×1536² WebP q82 PBR. `ReaderCharacter` 아바타 전환(`localStorage['reading_atlas_avatar_v1']`)·오버레이 `M / F` 토글, 피바디·개인 방·공동 건물 3씬 공통 적용, `attachAnimationMixer` 훅 유지 | **완료 · 라이브 배포** | PR #14 (`49397d3` · Worker `e6d7d64c`) |
-| **PERSONAL EXHIBITION (개인 서재 전시)** | `CREATOR STUDIO` 창작물을 개인 서재 3D 공간에 **책장 진열(양장본)** · **벽면 액자(프레임 글)** · **독서대(펼친 원고)**로 전시 — 콘텐츠(`creations`)와 전시 배치(`exhibitions`) 분리, 한 창작물 다중 공간/슬롯 전시, 원본 수정 시 실시간 반영, 전시 삭제 시 원본 보존, D1 `0003_personal_exhibitions.sql` + Worker API(소유자 검증 `403` · 비공개 전시 비소유자 `404` · `/api/share/:slug` 공개 전시 포함), `전시 관리` 드로어(추가·슬롯·공개/비공개·미리보기·방문자 관점 보기·제거), 에디토리얼 **Exhibition Reader** | **PR OPEN · D1 `0003` 배포 대기** | PR #15 (`feature/personal-exhibition`) |
+| **PERSONAL EXHIBITION (개인 서재 전시)** | `CREATOR STUDIO` 창작물을 개인 서재 3D 공간에 **책장 진열(양장본)** · **벽면 액자(프레임 글)** · **독서대(펼친 원고)**로 전시 — 콘텐츠(`creations`)와 전시 배치(`exhibitions`) 분리, 한 창작물 다중 공간/슬롯 전시, 원본 수정 시 실시간 반영, 전시 삭제 시 원본 보존, D1 `0003_personal_exhibitions.sql` + Worker API(소유자 검증 `403` · 비공개 전시 비소유자 `404` · `/api/share/:slug` 공개 전시 포함), `전시 관리` 드로어(추가·슬롯·공개/비공개·미리보기·방문자 관점 보기·제거), 에디토리얼 **Exhibition Reader** · **D1 `0003_personal_exhibitions.sql` 적용 · 라이브 API 스모크 통과** | **완료 · 라이브 배포** | PR #15 (`b013162` · Worker `39ee003c`) |
 
 ---
 
@@ -105,7 +105,7 @@
 - [x] MY LIBRARY 진입 UX 개선 (PR #11 머지 `2ddda05` · Worker `421f941d` 라이브 배포)
 - [x] D1 클라우드 동기화 · 공유 링크 (PR #12 머지 `dfc9227` · D1 `reading-atlas-db` 바인딩 · Worker `95f37230` 라이브 배포)
 - [x] CREATOR STUDIO (PR #13 머지 `0d4a663` · D1 `0002_creator_studio.sql` 적용 · Worker `50496e40` 라이브 배포)
-- [ ] PERSONAL EXHIBITION (PR #15 `feature/personal-exhibition` OPEN · D1 `0003_personal_exhibitions.sql` 적용·Worker 배포 대기 · 머지 전)
+- [x] PERSONAL EXHIBITION (PR #15 머지 `b013162` · D1 `0003_personal_exhibitions.sql` 적용 · Worker `39ee003c` 라이브 배포)
 - [ ] 안경 분리 A-포즈 리깅 GLB(`Idle_Stand/Walk/Idle_Sit/Read_Open`) 제작 및 `attachAnimationMixer` 연동
 - [ ] 실시간 비언어 멀티플레이(Durable Objects) 및 다음 3D 도서관 씬 확장
 - [ ] 커스텀 도메인 후보 결정
@@ -259,9 +259,9 @@
 
 ---
 
-## 15. PERSONAL EXHIBITION — 개인 서재 전시 시스템 (PR #15 · `feature/personal-exhibition` · OPEN · D1 `0003_personal_exhibitions.sql` 배포 대기)
+## 15. PERSONAL EXHIBITION — 개인 서재 전시 시스템 (PR #15 · `b013162` · 완료 · 라이브 배포 Worker `39ee003c`)
 
-`main`(`b6e3f96`)에서 분기. `CREATOR STUDIO`의 창작물을 개인 서재 3D 공간 안에 **책장 진열 · 벽면 액자 · 독서대** 세 가지 형태로 큐레이션해 전시하는 개인 전시 시스템이다. **콘텐츠(`creations`)와 전시 배치(`exhibitions`)를 분리**했고, 기존 `spaces` · `journals` · `creations` · `creation_versions` · `creation_sources`, `PeabodyScene` · `PersonalLibraryScene` · `SharedBuildingScene`, `ATLAS · 40` · `MY LIBRARY` · `CREATOR STUDIO`, v4 리깅 캐릭터(`M/F`)와 모든 `reading_atlas_*` localStorage 스키마는 그대로다. **PR #15는 아직 머지·배포하지 않았다(원격 D1 마이그레이션 · `wrangler deploy` 미실행).**
+`main`(`b6e3f96`)에서 분기. `CREATOR STUDIO`의 창작물을 개인 서재 3D 공간 안에 **책장 진열 · 벽면 액자 · 독서대** 세 가지 형태로 큐레이션해 전시하는 개인 전시 시스템이다. **콘텐츠(`creations`)와 전시 배치(`exhibitions`)를 분리**했고, 기존 `spaces` · `journals` · `creations` · `creation_versions` · `creation_sources`, `PeabodyScene` · `PersonalLibraryScene` · `SharedBuildingScene`, `ATLAS · 40` · `MY LIBRARY` · `CREATOR STUDIO`, v4 리깅 캐릭터(`M/F`)와 모든 `reading_atlas_*` localStorage 스키마는 그대로다. PR #15 머지(`b013162`) 후 원격 D1 마이그레이션(`0003_personal_exhibitions.sql`)과 `reading-atlas` Worker 라이브 배포, 라이브 스모크까지 완료했다.
 
 - **D1 마이그레이션 (`migrations/0003_personal_exhibitions.sql`)**: `exhibitions`(`id` PK · `owner_hash` · `creation_id` · `space_id` · `exhibition_type` CHECK `bookshelf|frame|lectern` · `slot_key` · `position_json` DEFAULT `'{"x":0,"y":0,"z":0,"rotY":0}'` · `sort_order` DEFAULT 0 · `visibility` CHECK `public|private` DEFAULT `'public'` · `created_at` · `updated_at`) + 인덱스 `idx_exhibitions_space_sort(space_id, sort_order)` · `idx_exhibitions_creation(creation_id)` · `idx_exhibitions_owner(owner_hash)` — 기존 `0001` · `0002` 무변경
 - **Worker API (`worker/index.ts`)** — 기존 `X-Owner-Token` SHA-256 `owner_hash` 인증 재사용, `env.DB` 미바인딩 시 `503 db_unconfigured` 폴백:
@@ -289,4 +289,4 @@
   - `node scripts/verify_exhibition_api.mjs` (in-memory D1 mock) **128/128** — 추가/목록/수정/삭제 · 같은 `creation_id` 다중 공간·슬롯 전시 · 전시 삭제 후 원본 `creation` 보존 · 원본 수정 후 `GET /api/spaces/:spaceId/exhibitions` · `GET /api/share/:slug` 실시간 반영 · 소유자 전용 쓰기(타인 `403`) · 비공개 전시 방문자 `404`/`/api/share` 미포함(누출 0) · `503 db_unconfigured` 폴백 · `0003` 스키마 + `0001`/`0002`/기존 `creations`·`spaces`·`journals` 회귀
   - `python3 scripts/verify_personal_exhibition_ui.py` (Playwright 단일 스크립트, 데스크톱 `1280×720` + 모바일 `390×844`) **125/125** — Studio 글 작성 → MY LIBRARY → `전시 관리` → `bookshelf`·`frame`·`lectern`(1개 비공개) 추가 → 새로고침 영속 → 3D 전시물 렌더 → 3D 클릭으로 Exhibition Reader → `방문자 관점 보기` 비공개 숨김 → 원본 수정 실시간 반영 → 전시 제거(원본 보존) → 기존 캐릭터 보행·카메라·`M/F`·`MY LIBRARY`·`STUDIO` 무결성, 콘솔/페이지/실패 요청/HTTP≥400 **0**
   - 스크린샷(육안 확인): `/workspace/browser/ra-pr15-room-exhibitions.png` · `/workspace/browser/ra-pr15-exhibition-reader.png` · `/workspace/browser/ra-pr15-manager.png` · `/workspace/browser/ra-pr15-mobile.png`
-- **남은 작업 (머지 후)**: 원격 D1 `reading-atlas-db`에 `migrations/0003_personal_exhibitions.sql` 적용(대시보드 D1 콘솔 — 배포용 토큰에 D1 편집 권한 없음) → `reading-atlas` Worker만 `wrangler deploy` → 라이브 스모크(전시 API·`/api/share/:slug` exhibitions) → PR #15 머지. **이번 작업에서는 머지·배포·원격 D1 마이그레이션을 실행하지 않았다.**
+- **라이브 배포 (PR #15 머지 후 실행)**: `main` `b013162` 기준 `npm run build`(`tsc --noEmit` · `tsc --noEmit -p tsconfig.worker.json` · `vite build`) **0 errors** → 원격 D1 `reading-atlas-db`(`3744e740-2a7f-4e5d-8f57-53d5f100c778`)에 `migrations/0003_personal_exhibitions.sql` 적용 — 대시보드 D1 콘솔에서 실행(배포용 `CLOUDFLARE_API_TOKEN` 에 D1 편집 권한 없음): `exhibitions` 테이블 + `idx_exhibitions_space_sort` · `idx_exhibitions_creation` · `idx_exhibitions_owner` 인덱스 생성, `d1_migrations` 에 `0003_personal_exhibitions.sql` 기록(id 3) → **`reading-atlas` Worker만** `wrangler deploy` — Version ID **`39ee003c-404a-4d1d-b64d-a22e9b50acc4`** (`https://reading-atlas.ccrlcy.workers.dev`, 100% 배포, 다른 Worker 미접촉) → **라이브 스모크 30/30 PASS**: `GET /api/health` `{ok:true,db:"d1"}` · `GET /` 200 및 SHA-256 `dae543e1783a…` = `dist/index.html` 일치 · 임시 토큰 A로 공간(공유 슬러그 발급)·창작물 1·전시 2(공개 `frame` `wall-north` + 비공개 `lectern` `lectern-main`) 생성(201) · 소유자 목록 2건 vs 비인증 방문자·User B 각 1건(공개만) · `/api/share/:slug` 공개 전시 1건만 포함·`owner_hash` 0·익명 `Reading Atlas 독자` 표기 · 비공개 전시 방문자 `404` · User B 삭제 `403` · User A 삭제 `200 creationPreserved:true` 후 원본 창작물·출처 유지 확인 · 정리 후 API 조회 모두 `not_found` · D1 콘솔 잔여 행 `exhibitions 0 · creations 0 · creation_versions 0 · creation_sources 0 · spaces 0`(기존 `journals 1`만 유지)
