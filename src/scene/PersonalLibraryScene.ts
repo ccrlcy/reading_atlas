@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import {
+  CharacterController,
+  type CharacterControllerCallbacks
+} from '../character/CharacterController';
 import type { FurnitureEditor } from '../library/FurnitureEditor';
 import {
   SPACE_THEMES,
@@ -12,11 +16,22 @@ import {
   createPersonalFurnitureMesh,
   createSelectionRing
 } from './PersonalLibraryFurniture';
+import { ReaderCharacter } from './reader';
+
+interface WallSegment {
+  id: string;
+  group: THREE.Group;
+  materials: THREE.MeshStandardMaterial[];
+  currentOpacity: number;
+  targetOpacity: number;
+}
 
 export class PersonalLibraryScene {
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
   readonly controls: OrbitControls;
+  readonly reader: ReaderCharacter;
+  readonly character: CharacterController;
 
   private readonly canvas: HTMLCanvasElement;
   private space: LibrarySpace;
@@ -27,10 +42,14 @@ export class PersonalLibraryScene {
   private readonly roomGroup = new THREE.Group();
   private readonly furnitureGroup = new THREE.Group();
   private readonly gridHelperGroup = new THREE.Group();
+  private wallSegments: WallSegment[] = [];
   private selectionRing: THREE.Mesh | null = null;
   private placementMeshes = new Map<string, THREE.Group>();
 
   private readonly raycaster = new THREE.Raycaster();
+  private readonly occlusionRay = new THREE.Raycaster();
+  private readonly occlusionDir = new THREE.Vector3();
+  private readonly occlusionTarget = new THREE.Vector3();
   private readonly pointerNdc = new THREE.Vector2();
   private readonly floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly hitPoint = new THREE.Vector3();
@@ -40,8 +59,14 @@ export class PersonalLibraryScene {
   private dragOffsetX = 0;
   private dragOffsetZ = 0;
   private unsubEditor: (() => void) | null = null;
+  private elapsed = 0;
 
-  constructor(canvas: HTMLCanvasElement, space: LibrarySpace, editor: FurnitureEditor | null = null) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    space: LibrarySpace,
+    editor: FurnitureEditor | null = null,
+    charCallbacks: CharacterControllerCallbacks = {}
+  ) {
     this.canvas = canvas;
     this.space = space;
     this.bounds = getRoomBounds(space.type);
@@ -74,6 +99,21 @@ export class PersonalLibraryScene {
     this.buildRoomShell();
     this.buildGridOverlay();
 
+    // Reuse Reading Atlas ReaderCharacter (static GLB with procedural idle/walk/sit + AnimationMixer hook)
+    this.reader = new ReaderCharacter(4);
+    this.scene.add(this.reader.group);
+    void this.reader.load();
+
+    const initialPlacements = editor ? editor.getSnapshot().placements : [];
+    this.character = new CharacterController(
+      canvas,
+      this.camera,
+      this.reader,
+      this.bounds,
+      initialPlacements,
+      charCallbacks
+    );
+
     if (editor) {
       this.attachEditor(editor);
     }
@@ -104,38 +144,41 @@ export class PersonalLibraryScene {
     this.scene.add(fill);
   }
 
+  private makeWallMaterials(themeId: LibrarySpace['themeId']): {
+    wallMat: THREE.MeshStandardMaterial;
+    trimMat: THREE.MeshStandardMaterial;
+    glassMat: THREE.MeshStandardMaterial;
+    brassMat: THREE.MeshStandardMaterial;
+  } {
+    const theme = SPACE_THEMES[themeId] ?? SPACE_THEMES['classic-library'];
+    return {
+      wallMat: new THREE.MeshStandardMaterial({ color: theme.wallHex, roughness: 0.88, metalness: 0.0 }),
+      trimMat: new THREE.MeshStandardMaterial({ color: theme.trimHex, roughness: 0.62, metalness: 0.06 }),
+      glassMat: new THREE.MeshStandardMaterial({
+        color: '#e9f2f4',
+        emissive: '#dfecee',
+        emissiveIntensity: 0.55,
+        roughness: 0.15
+      }),
+      brassMat: new THREE.MeshStandardMaterial({ color: '#b88a44', roughness: 0.34, metalness: 0.82 })
+    };
+  }
+
   private buildRoomShell(): void {
     this.roomGroup.clear();
+    this.wallSegments = [];
+
     const theme = SPACE_THEMES[this.space.themeId] ?? SPACE_THEMES['classic-library'];
     const hw = this.bounds.halfWidth;
     const hd = this.bounds.halfDepth;
     const wh = this.bounds.wallHeight;
+    const wallThickness = 0.18;
+    const wainscotH = 0.92;
 
     const floorMat = new THREE.MeshStandardMaterial({
       color: theme.floorHex,
       roughness: 0.72,
       metalness: 0.04
-    });
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: theme.wallHex,
-      roughness: 0.88,
-      metalness: 0.0
-    });
-    const trimMat = new THREE.MeshStandardMaterial({
-      color: theme.trimHex,
-      roughness: 0.62,
-      metalness: 0.06
-    });
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: '#b88a44',
-      roughness: 0.34,
-      metalness: 0.82
-    });
-    const windowGlassMat = new THREE.MeshStandardMaterial({
-      color: '#e9f2f4',
-      emissive: '#dfecee',
-      emissiveIntensity: 0.55,
-      roughness: 0.15
     });
 
     // Hardwood floor
@@ -144,7 +187,6 @@ export class PersonalLibraryScene {
     floor.receiveShadow = true;
     this.roomGroup.add(floor);
 
-    // Subtle floor plank lines
     const plankMat = new THREE.MeshBasicMaterial({
       color: theme.trimHex,
       transparent: true,
@@ -156,81 +198,146 @@ export class PersonalLibraryScene {
       this.roomGroup.add(line);
     }
 
-    // Back wall (-Z) & Left wall (-X) & Right wall (+X)
-    const wallThickness = 0.18;
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + wallThickness * 2, wh, wallThickness), wallMat);
-    backWall.position.set(0, wh / 2, -hd - wallThickness / 2);
-    backWall.receiveShadow = true;
-    this.roomGroup.add(backWall);
+    // 1. North Wall (-Z) with sunlit window
+    {
+      const g = new THREE.Group();
+      g.name = 'wall-north';
+      const mats = this.makeWallMaterials(this.space.themeId);
+      const backWall = new THREE.Mesh(
+        new THREE.BoxGeometry(hw * 2 + wallThickness * 2, wh, wallThickness),
+        mats.wallMat
+      );
+      backWall.position.set(0, wh / 2, -hd - wallThickness / 2);
+      backWall.receiveShadow = true;
+      g.add(backWall);
 
-    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(wallThickness, wh, hd * 2), wallMat);
-    leftWall.position.set(-hw - wallThickness / 2, wh / 2, 0);
-    leftWall.receiveShadow = true;
-    this.roomGroup.add(leftWall);
+      const wBack = new THREE.Mesh(new THREE.BoxGeometry(hw * 2, wainscotH, 0.05), mats.trimMat);
+      wBack.position.set(0, wainscotH / 2, -hd + 0.025);
+      g.add(wBack);
 
-    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(wallThickness, wh, hd * 2), wallMat);
-    rightWall.position.set(hw + wallThickness / 2, wh / 2, 0);
-    rightWall.receiveShadow = true;
-    this.roomGroup.add(rightWall);
+      const winW = this.space.type === 'room' ? 1.85 : 2.5;
+      const winH = this.space.type === 'room' ? 1.85 : 2.45;
+      const winY = 1.15 + winH / 2;
+      const winFrame = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.16, winH + 0.16, 0.08), mats.trimMat);
+      winFrame.position.set(0, winY, -hd + 0.03);
+      g.add(winFrame);
 
-    // Wood wainscoting & baseboards
-    const wainscotH = 0.92;
-    const wBack = new THREE.Mesh(new THREE.BoxGeometry(hw * 2, wainscotH, 0.05), trimMat);
-    wBack.position.set(0, wainscotH / 2, -hd + 0.025);
-    this.roomGroup.add(wBack);
+      const winPane = new THREE.Mesh(new THREE.BoxGeometry(winW, winH, 0.09), mats.glassMat);
+      winPane.position.set(0, winY, -hd + 0.035);
+      g.add(winPane);
 
-    const wLeft = new THREE.Mesh(new THREE.BoxGeometry(0.05, wainscotH, hd * 2), trimMat);
-    wLeft.position.set(-hw + 0.025, wainscotH / 2, 0);
-    this.roomGroup.add(wLeft);
+      const mullionV = new THREE.Mesh(new THREE.BoxGeometry(0.05, winH, 0.11), mats.trimMat);
+      mullionV.position.set(0, winY, -hd + 0.04);
+      g.add(mullionV);
+      const mullionH = new THREE.Mesh(new THREE.BoxGeometry(winW, 0.05, 0.11), mats.trimMat);
+      mullionH.position.set(0, winY + 0.12, -hd + 0.04);
+      g.add(mullionH);
 
-    const wRight = new THREE.Mesh(new THREE.BoxGeometry(0.05, wainscotH, hd * 2), trimMat);
-    wRight.position.set(hw - 0.025, wainscotH / 2, 0);
-    this.roomGroup.add(wRight);
+      this.roomGroup.add(g);
+      this.wallSegments.push({
+        id: 'wall-north',
+        group: g,
+        materials: [mats.wallMat, mats.trimMat, mats.glassMat],
+        currentOpacity: 1,
+        targetOpacity: 1
+      });
+    }
 
-    // Large sunlit window on the back wall (right or center)
-    const winW = this.space.type === 'room' ? 1.85 : 2.5;
-    const winH = this.space.type === 'room' ? 1.85 : 2.45;
-    const winY = 1.15 + winH / 2;
-    const winFrame = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.16, winH + 0.16, 0.08), trimMat);
-    winFrame.position.set(0, winY, -hd + 0.03);
-    this.roomGroup.add(winFrame);
+    // 2. South Wall (+Z) — enables 360-degree camera orbit + automatic front-wall occlusion fade
+    {
+      const g = new THREE.Group();
+      g.name = 'wall-south';
+      const mats = this.makeWallMaterials(this.space.themeId);
+      const frontWall = new THREE.Mesh(
+        new THREE.BoxGeometry(hw * 2 + wallThickness * 2, wh, wallThickness),
+        mats.wallMat
+      );
+      frontWall.position.set(0, wh / 2, hd + wallThickness / 2);
+      frontWall.receiveShadow = true;
+      g.add(frontWall);
 
-    const winPane = new THREE.Mesh(new THREE.BoxGeometry(winW, winH, 0.09), windowGlassMat);
-    winPane.position.set(0, winY, -hd + 0.035);
-    this.roomGroup.add(winPane);
+      const wFront = new THREE.Mesh(new THREE.BoxGeometry(hw * 2, wainscotH, 0.05), mats.trimMat);
+      wFront.position.set(0, wainscotH / 2, hd - 0.025);
+      g.add(wFront);
 
-    // Window mullions
-    const mullionV = new THREE.Mesh(new THREE.BoxGeometry(0.05, winH, 0.11), trimMat);
-    mullionV.position.set(0, winY, -hd + 0.04);
-    this.roomGroup.add(mullionV);
-    const mullionH = new THREE.Mesh(new THREE.BoxGeometry(winW, 0.05, 0.11), trimMat);
-    mullionH.position.set(0, winY + 0.12, -hd + 0.04);
-    this.roomGroup.add(mullionH);
+      this.roomGroup.add(g);
+      this.wallSegments.push({
+        id: 'wall-south',
+        group: g,
+        materials: [mats.wallMat, mats.trimMat],
+        currentOpacity: 1,
+        targetOpacity: 1
+      });
+    }
 
-    // Shared building corridor door on left wall for 'room', or grand entrance on right wall for 'standalone'
-    const doorX = -hw + 0.04;
-    const doorW = 1.05;
-    const doorH = 2.25;
-    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.09, doorH + 0.12, doorW + 0.14), trimMat);
-    doorFrame.position.set(doorX, (doorH + 0.12) / 2, hd * 0.48);
-    this.roomGroup.add(doorFrame);
+    // 3. West Wall (-X) with corridor/entrance door
+    {
+      const g = new THREE.Group();
+      g.name = 'wall-west';
+      const mats = this.makeWallMaterials(this.space.themeId);
+      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(wallThickness, wh, hd * 2), mats.wallMat);
+      leftWall.position.set(-hw - wallThickness / 2, wh / 2, 0);
+      leftWall.receiveShadow = true;
+      g.add(leftWall);
 
-    const doorLeaf = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, doorH, doorW),
-      new THREE.MeshStandardMaterial({ color: theme.trimHex, roughness: 0.55 })
-    );
-    doorLeaf.position.set(doorX + 0.02, doorH / 2, hd * 0.48);
-    this.roomGroup.add(doorLeaf);
+      const wLeft = new THREE.Mesh(new THREE.BoxGeometry(0.05, wainscotH, hd * 2), mats.trimMat);
+      wLeft.position.set(-hw + 0.025, wainscotH / 2, 0);
+      g.add(wLeft);
 
-    const handle = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), brassMat);
-    handle.position.set(doorX + 0.07, 1.02, hd * 0.48 - 0.36);
-    this.roomGroup.add(handle);
+      const doorX = -hw + 0.04;
+      const doorW = 1.05;
+      const doorH = 2.25;
+      const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.09, doorH + 0.12, doorW + 0.14), mats.trimMat);
+      doorFrame.position.set(doorX, (doorH + 0.12) / 2, hd * 0.48);
+      g.add(doorFrame);
 
-    if (this.space.type === 'room') {
-      // Brass room nameplate above corridor door
-      const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.42), brassMat);
-      plaque.position.set(doorX + 0.06, 1.66, hd * 0.48);
-      this.roomGroup.add(plaque);
+      const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.06, doorH, doorW), mats.trimMat);
+      doorLeaf.position.set(doorX + 0.02, doorH / 2, hd * 0.48);
+      g.add(doorLeaf);
+
+      const handle = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), mats.brassMat);
+      handle.position.set(doorX + 0.07, 1.02, hd * 0.48 - 0.36);
+      g.add(handle);
+
+      const segMats = [mats.wallMat, mats.trimMat, mats.brassMat];
+      if (this.space.type === 'room') {
+        const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.42), mats.brassMat);
+        plaque.position.set(doorX + 0.06, 1.66, hd * 0.48);
+        g.add(plaque);
+      }
+
+      this.roomGroup.add(g);
+      this.wallSegments.push({
+        id: 'wall-west',
+        group: g,
+        materials: segMats,
+        currentOpacity: 1,
+        targetOpacity: 1
+      });
+    }
+
+    // 4. East Wall (+X)
+    {
+      const g = new THREE.Group();
+      g.name = 'wall-east';
+      const mats = this.makeWallMaterials(this.space.themeId);
+      const rightWall = new THREE.Mesh(new THREE.BoxGeometry(wallThickness, wh, hd * 2), mats.wallMat);
+      rightWall.position.set(hw + wallThickness / 2, wh / 2, 0);
+      rightWall.receiveShadow = true;
+      g.add(rightWall);
+
+      const wRight = new THREE.Mesh(new THREE.BoxGeometry(0.05, wainscotH, hd * 2), mats.trimMat);
+      wRight.position.set(hw - 0.025, wainscotH / 2, 0);
+      g.add(wRight);
+
+      this.roomGroup.add(g);
+      this.wallSegments.push({
+        id: 'wall-east',
+        group: g,
+        materials: [mats.wallMat, mats.trimMat],
+        currentOpacity: 1,
+        targetOpacity: 1
+      });
     }
   }
 
@@ -254,18 +361,31 @@ export class PersonalLibraryScene {
     this.editor = editor;
     this.unsubEditor = editor.subscribe((snap) => {
       this.syncPlacements(snap.placements, snap.selectedId, snap.selectedValid);
+      this.character.updateLayout(snap.placements);
     });
     const snap = editor.getSnapshot();
     this.syncPlacements(snap.placements, snap.selectedId, snap.selectedValid);
+    this.character.updateLayout(snap.placements);
   }
 
   setEditMode(enabled: boolean): void {
     this.editMode = enabled;
     this.gridHelperGroup.visible = enabled;
+    this.controls.enabled = enabled;
+    this.character.setEnabled(!enabled);
+    this.reader.group.visible = !enabled;
+
     if (!enabled) {
       this.draggingSelected = false;
-      this.controls.enabled = true;
       this.editor?.select(null);
+      if (this.editor) {
+        this.character.updateLayout(this.editor.getSnapshot().placements);
+      }
+    } else {
+      const camDist = this.space.type === 'room' ? 6.2 : 8.4;
+      this.camera.position.set(camDist * 0.62, camDist * 0.56, camDist * 0.78);
+      this.controls.target.set(0, 0.9, 0);
+      this.controls.update();
     }
   }
 
@@ -300,6 +420,80 @@ export class PersonalLibraryScene {
         this.furnitureGroup.add(this.selectionRing);
       }
     }
+  }
+
+  /**
+   * Raycasts from camera to character (or room center in edit mode) and fades only
+   * the wall segments that block the line of sight, restoring them when clear.
+   */
+  private updateWallOcclusion(dt: number): void {
+    const charPos = this.character.getCharacterWorldPosition();
+    if (this.editMode) {
+      this.occlusionTarget.set(0, 0.9, 0);
+    } else {
+      this.occlusionTarget.set(charPos.x, charPos.y + 1.15, charPos.z);
+    }
+
+    this.occlusionDir.subVectors(this.occlusionTarget, this.camera.position);
+    const distToTarget = this.occlusionDir.length();
+    const occludedIds = new Set<string>();
+
+    if (distToTarget > 0.25) {
+      this.occlusionDir.divideScalar(distToTarget);
+      this.occlusionRay.set(this.camera.position, this.occlusionDir);
+      this.occlusionRay.far = Math.max(0.1, distToTarget - 0.15);
+
+      for (const seg of this.wallSegments) {
+        const hits = this.occlusionRay.intersectObject(seg.group, true);
+        if (hits.length > 0) {
+          occludedIds.add(seg.id);
+        }
+      }
+    }
+
+    // Camera is clamped inside the room, so rays rarely cross a wall. Also fade a wall
+    // when the camera hugs it (or sits beyond it) while the target is clearly farther inside.
+    const hw = this.bounds.halfWidth;
+    const hd = this.bounds.halfDepth;
+    const cam = this.camera.position;
+    const tgt = this.occlusionTarget;
+    const planes: Array<{ id: string; camDist: number; tgtDist: number }> = [
+      { id: 'wall-north', camDist: cam.z + hd, tgtDist: tgt.z + hd },
+      { id: 'wall-south', camDist: hd - cam.z, tgtDist: hd - tgt.z },
+      { id: 'wall-west', camDist: cam.x + hw, tgtDist: tgt.x + hw },
+      { id: 'wall-east', camDist: hw - cam.x, tgtDist: hw - tgt.x },
+    ];
+    for (const p of planes) {
+      const seg = this.wallSegments.find((s) => s.id === p.id);
+      if (!seg) continue;
+      const enter = seg.targetOpacity < 0.99 ? 1.2 : 0.9; // hysteresis
+      if (p.camDist < enter && p.tgtDist - p.camDist > 0.6) occludedIds.add(p.id);
+    }
+
+    const fadeLerp = 1 - Math.exp(-12 * dt);
+    for (const seg of this.wallSegments) {
+      seg.targetOpacity = occludedIds.has(seg.id) ? 0.16 : 1.0;
+      seg.currentOpacity += (seg.targetOpacity - seg.currentOpacity) * fadeLerp;
+      if (Math.abs(seg.targetOpacity - seg.currentOpacity) < 0.01) {
+        seg.currentOpacity = seg.targetOpacity;
+      }
+      const isTranslucent = seg.currentOpacity < 0.99;
+      for (const m of seg.materials) {
+        m.transparent = isTranslucent;
+        m.depthWrite = !isTranslucent;
+        m.opacity = seg.currentOpacity;
+      }
+    }
+  }
+
+  getWallOcclusionState(): { occludedWalls: string[]; opacities: Record<string, number> } {
+    const occludedWalls: string[] = [];
+    const opacities: Record<string, number> = {};
+    for (const seg of this.wallSegments) {
+      opacities[seg.id] = Number(seg.currentOpacity.toFixed(3));
+      if (seg.targetOpacity < 0.99) occludedWalls.push(seg.id);
+    }
+    return { occludedWalls, opacities };
   }
 
   private updateNdc(e: PointerEvent): void {
@@ -353,7 +547,7 @@ export class PersonalLibraryScene {
     if (this.draggingSelected) {
       this.draggingSelected = false;
       this.activePointerId = null;
-      this.controls.enabled = true;
+      this.controls.enabled = this.editMode;
     }
   };
 
@@ -362,12 +556,19 @@ export class PersonalLibraryScene {
     this.camera.updateProjectionMatrix();
   }
 
-  update(_dt: number): void {
-    this.controls.update();
+  update(dt: number): void {
+    this.elapsed += dt;
+    if (this.editMode) {
+      this.controls.update();
+    } else {
+      this.character.update(dt, this.elapsed);
+    }
+    this.updateWallOcclusion(dt);
   }
 
   dispose(): void {
     this.unsubEditor?.();
+    this.character.dispose();
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);

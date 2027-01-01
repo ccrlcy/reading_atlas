@@ -3195,3 +3195,33 @@ body.in-personal-library #chrome {
     grid-template-columns: 1fr;
   }
 }
+
+/* Personal Library Character Interaction Prompt & Study Actions */
+.pl-prompt-chip {
+  pointer-events: auto;
+  position: fixed;
+  left: 50%;
+  bottom: max(28px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 42;
+}
+
+.pl-study-actions {
+  pointer-events: auto;
+  position: fixed;
+  left: 50%;
+  bottom: max(74px, calc(env(safe-area-inset-bottom) + 52px));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  z-index: 42;
+}
+
+.pl-study-actions[hidden] {
+  display: none;
+}
+
+.pl-joystick-root {
+  pointer-events: auto;
+  z-index: 41;
+}

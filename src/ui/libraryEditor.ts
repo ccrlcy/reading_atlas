@@ -1,3 +1,5 @@
+import type { CharacterPromptInfo } from '../character/CharacterController';
+import type { CharacterState } from '../character/CharacterState';
 import { getFurnitureSpec } from '../library/FurnitureCatalog';
 import type { EditorStateSnapshot, FurnitureEditor } from '../library/FurnitureEditor';
 import {
@@ -9,11 +11,17 @@ import {
 import type { LibrarySpaceManager } from '../library/LibrarySpaceManager';
 import { getVisibilityMeta } from '../library/SpacePermissions';
 import { FurniturePanel } from './furniturePanel';
+import { InteractionPromptUI } from './interactionPrompt';
+import { VirtualJoystick } from './joystick';
 
 export interface LibraryEditorCallbacks {
   onExitToPeabody: () => void;
   onEditModeChange: (editing: boolean) => void;
   onSpaceMetaUpdated: (space: LibrarySpace) => void;
+  onInteractPrompt?: () => void;
+  onJoystickChange?: (x: number, y: number) => void;
+  onOpenStudy?: () => void;
+  onOpenReader?: () => void;
 }
 
 const VISIBILITY_CYCLE: SpaceVisibility[] = ['PRIVATE', 'VISITORS', 'PUBLIC'];
@@ -26,6 +34,7 @@ export class LibraryEditorUI {
   private readonly cb: LibraryEditorCallbacks;
   private space: LibrarySpace;
   private editMode: boolean;
+  private readonly isTouch: boolean;
 
   private readonly leftPanel: FurniturePanel;
   private readonly rightPanel: HTMLElement;
@@ -38,6 +47,10 @@ export class LibraryEditorUI {
   private readonly editToggleBtn: HTMLButtonElement;
   private readonly mobileCatalogBtn: HTMLButtonElement;
   private readonly mobileInspectorBtn: HTMLButtonElement;
+  private readonly stateBadgeEl: HTMLElement;
+  private readonly studyActionsEl: HTMLElement;
+  private readonly promptUi: InteractionPromptUI;
+  private readonly joystick: VirtualJoystick;
 
   private leftCollapsedMobile = true;
   private rightCollapsedMobile = true;
@@ -49,12 +62,14 @@ export class LibraryEditorUI {
     manager: LibrarySpaceManager,
     editor: FurnitureEditor,
     initialEditMode: boolean,
+    isTouch: boolean,
     cb: LibraryEditorCallbacks
   ) {
     this.manager = manager;
     this.editor = editor;
     this.space = editor.getSpace();
     this.editMode = initialEditMode;
+    this.isTouch = isTouch;
     this.cb = cb;
 
     this.root = document.createElement('div');
@@ -70,7 +85,18 @@ export class LibraryEditorUI {
     this.editToggleBtn = this.root.querySelector<HTMLButtonElement>('[data-pl-edit-toggle]')!;
     this.mobileCatalogBtn = this.root.querySelector<HTMLButtonElement>('[data-pl-mobile-cat]')!;
     this.mobileInspectorBtn = this.root.querySelector<HTMLButtonElement>('[data-pl-mobile-insp]')!;
+    this.stateBadgeEl = this.root.querySelector<HTMLElement>('[data-pl-char-state]')!;
+    this.studyActionsEl = this.root.querySelector<HTMLElement>('[data-pl-study-actions]')!;
     this.toastEl = this.root.querySelector<HTMLElement>('[data-pl-toast]')!;
+
+    this.promptUi = new InteractionPromptUI(this.root, () => this.cb.onInteractPrompt?.());
+    const joystickRoot = this.root.querySelector<HTMLElement>('[data-pl-joystick]')!;
+    this.joystick = new VirtualJoystick(joystickRoot, {
+      onChange: (x, y) => this.cb.onJoystickChange?.(x, y)
+    });
+
+    this.root.querySelector('[data-pl-open-study]')?.addEventListener('click', () => this.cb.onOpenStudy?.());
+    this.root.querySelector('[data-pl-open-reader]')?.addEventListener('click', () => this.cb.onOpenReader?.());
 
     const bodyArea = this.root.querySelector<HTMLElement>('[data-pl-body]')!;
     this.leftPanel = new FurniturePanel((type) => {
@@ -163,6 +189,7 @@ export class LibraryEditorUI {
           <h2 class="pl-top__title" data-pl-title>나의 도서관</h2>
         </div>
         <div class="pl-top__actions">
+          <span class="lib-badge" data-pl-char-state>IDLE</span>
           <button class="nav-btn" type="button" data-pl-theme>Classic Library</button>
           <button class="nav-btn" type="button" data-pl-vis>PRIVATE</button>
           <button class="nav-btn nav-btn--walk" type="button" data-pl-edit-toggle>편집</button>
@@ -176,6 +203,13 @@ export class LibraryEditorUI {
       </div>
 
       <div class="pl-body" data-pl-body></div>
+
+      <div class="pl-study-actions" data-pl-study-actions hidden>
+        <button class="nav-btn" type="button" data-pl-open-reader>고전 읽기</button>
+        <button class="nav-btn" type="button" data-pl-open-study>MY STUDY 열기</button>
+      </div>
+
+      <div class="joystick-root pl-joystick-root" data-pl-joystick hidden></div>
 
       <div class="pl-toast" data-pl-toast hidden></div>
 
@@ -197,6 +231,16 @@ export class LibraryEditorUI {
     this.themeBtn.textContent = theme.name;
   }
 
+  setCharacterState(state: CharacterState): void {
+    this.stateBadgeEl.textContent = state;
+    const showStudy = !this.editMode && (state === 'READING' || state === 'WRITING' || state === 'INTERACTING');
+    this.studyActionsEl.hidden = !showStudy;
+  }
+
+  setPrompt(prompt: CharacterPromptInfo | null): void {
+    this.promptUi.setPrompt(this.editMode ? null : prompt, this.isTouch);
+  }
+
   setEditMode(editing: boolean): void {
     this.editMode = editing;
     this.root.classList.toggle('is-editing', editing);
@@ -205,6 +249,12 @@ export class LibraryEditorUI {
     this.leftPanel.el.hidden = !editing;
     this.rightPanel.hidden = !editing;
     this.bottomBar.hidden = !editing;
+    this.stateBadgeEl.hidden = editing;
+    this.joystick.setVisible(!editing && this.isTouch);
+    if (editing) {
+      this.promptUi.setPrompt(null, this.isTouch);
+      this.studyActionsEl.hidden = true;
+    }
     this.syncMobilePanels();
     this.cb.onEditModeChange(editing);
   }
