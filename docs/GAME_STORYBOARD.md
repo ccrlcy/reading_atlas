@@ -251,6 +251,7 @@ READING ATLAS는 책을 읽는 행위만을 게임화하는 서비스가 아니�
 - 첫 방문 완료 상태는 `reading_atlas_opening_seen_v1`에 저장한다. 저장소 접근이 차단되어도 현재 세션의 재생은 정상 종료된다.
 - `Skip Intro` 버튼과 Escape 키로 언제든 건너뛸 수 있다. 완료/건너뛰기 모두 카메라와 캐릭터 상태, UI, 입력을 복구한다.
 - `prefers-reduced-motion: reduce` 환경에서는 카메라 이동을 정지하고 장면 설명만 순차 표시한다.
+- 컷씬 전용 음악·효과음은 아직 추가하지 않았다. 기존 Library Sound가 사용자가 켜 둔 경우에만 계속 재생되며, 컷씬이 사운드를 자동 활성화하지 않는다.
 - `/?room=<slug>` 공유 공간 진입은 오프닝을 건너뛰고 바로 요청한 공간으로 이동한다.
 - `window.__readingAtlas.openingCinematic` 디버그 API에서 재생·건너뛰기·상태 확인을 지원한다.
 
