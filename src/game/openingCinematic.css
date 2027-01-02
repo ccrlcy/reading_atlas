@@ -1,3 +1,8 @@
+body.is-cinematic {
+  overflow: hidden;
+  touch-action: none;
+}
+
 /* First-visit cinematic — live 3D camera sequence, not a video overlay. */
 body.is-cinematic .chrome {
   opacity: 0;
