@@ -1,7 +1,7 @@
 import './style.css';
 import { PeabodyScene, type Quality } from './scene/PeabodyScene';
 import type { ThemeMode } from './scene/lighting';
-import { getReaderAvatar, setReaderAvatar, type ReaderAvatar } from './scene/reader';
+import { getReaderAvatar, setReaderAvatar, type ReaderAvatar, type ReaderCharacter, type ReaderPoseState } from './scene/reader';
 import { Overlay } from './ui/overlay';
 import { DrawerManager } from './ui/drawerManager';
 import { BookReader, type TimerSnapshot } from './ui/bookReader';
@@ -246,6 +246,13 @@ let personalReturnSlotIndex: number | null = null;
 let personalReturnSpaceId: string | null = null;
 let buildingScene: SharedBuildingScene | null = null;
 let buildingHud: BuildingHud | null = null;
+
+/** The reader currently on screen (personal room / shared building / Peabody atrium). */
+function activeReader(): ReaderCharacter | null {
+  if (activePersonalScene) return activePersonalScene.reader;
+  if (buildingScene && document.body.classList.contains('in-shared-building')) return buildingScene.reader;
+  return peabody?.reader ?? null;
+}
 
 exhibitionManager = new ExhibitionManagerDrawer(uiRoot, drawers, spaceManager, {
   onVisitorViewChange: () => refreshActiveExhibitions(),
@@ -826,6 +833,8 @@ presenceBus.subscribe((event) => presenceHalo.applyEvent(event));
 
 presenceBar = new PresenceBar(overlay.presenceRootEl, (kind, on) => {
   presenceBus.announce({ kind, on, at: Date.now() });
+  // The non-verbal greeting chips also drive the reader's procedural rig.
+  if (on && (kind === 'wave' || kind === 'nod')) activeReader()?.triggerGesture(kind);
 });
 
 explore = new ExploreController(peabody.cameraRig, peabody.reader, peabody.furniture.seats, anchors, {
@@ -1037,6 +1046,8 @@ interface DebugApi {
     triangles: number;
   }>;
   setCamera: (pos: [number, number, number], target: [number, number, number], fov?: number) => void;
+  /** QA pose helper — forces idle · walk · sit · read, fires wave / nod, or releases (`null`). */
+  setPose: (state: ReaderPoseState | null, phase?: number) => { state: ReaderPoseState; procedural: number; gesture: string | null };
   stats: () => Record<string, number | string>;
   readerInfo: () => Record<string, unknown>;
   waitReader: () => Promise<boolean>;
@@ -1201,6 +1212,12 @@ const api: DebugApi = {
     }
     peabody.cameraRig.controls.update();
   },
+  setPose: (state, phase) => {
+    const reader = activeReader();
+    if (reader) reader.setPose(state, phase);
+    const pose = reader?.getPose();
+    return { state: pose?.state ?? 'idle', procedural: pose?.procedural ?? 0, gesture: pose?.gesture ?? null };
+  },
   stats: () => ({
     ...peabody.getStats(),
     walkActive: explore.active ? 1 : 0,
@@ -1217,7 +1234,8 @@ const api: DebugApi = {
       z: Number(peabody.reader.group.position.z.toFixed(3)),
       headY: Number(peabody.reader.getHeadY().toFixed(3))
     },
-    pose: peabody.reader.getPose()
+    pose: peabody.reader.getPose(),
+    rig: peabody.reader.getRigInfo()
   }),
   waitReader: () => peabody.waitReader(),
   waitFrames: (n) => peabody.waitFrames(n),
