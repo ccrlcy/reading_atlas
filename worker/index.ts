@@ -2461,16 +2461,29 @@ function projectItemJson(row: ProjectItemRow): Record<string, unknown> {
   };
 }
 
-async function canVisitorReadProject(db: D1Database, project: ProjectRow): Promise<boolean> {
+function extractShareSlug(request: Request): string {
+  const headerSlug = request.headers.get('X-Share-Slug')?.trim() ?? '';
+  if (headerSlug) return headerSlug;
+  try {
+    const url = new URL(request.url);
+    return url.searchParams.get('share')?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+async function canVisitorReadProject(request: Request, db: D1Database, project: ProjectRow): Promise<boolean> {
   if (project.publication_state !== 'PUBLISHED') return false;
   if (project.privacy_scope === 'PUBLIC') return true;
   if (project.privacy_scope === 'VISITORS') {
+    const providedSlug = extractShareSlug(request);
+    if (!providedSlug) return false;
     if (project.venue_type === 'PERSONAL_LIBRARY' && project.space_id) {
       const space = await db
         .prepare('SELECT share_slug FROM spaces WHERE id = ?')
         .bind(project.space_id)
         .first<{ share_slug: string | null }>();
-      return !!(space && space.share_slug && space.share_slug.trim() !== '');
+      return !!(space && space.share_slug && space.share_slug.trim() !== '' && space.share_slug === providedSlug);
     }
     return false;
   }
@@ -2686,17 +2699,28 @@ async function createExhibitionProjectRoute(request: Request, db: D1Database, ow
   return jsonResponse({ ok: true, exhibition: projectJson(row, { collectionCount: 0, itemCount: 0 }) }, 201);
 }
 
+async function isItemPubliclyAuthorized(db: D1Database, ownerHash: string, item: ProjectItemRow): Promise<boolean> {
+  if (item.owner_hash !== ownerHash) return false;
+  if (item.source_type === 'WRITING') {
+    const cr = await db
+      .prepare('SELECT id, owner_hash, status FROM creations WHERE id = ? AND owner_hash = ?')
+      .bind(item.source_id, ownerHash)
+      .first<{ id: string; owner_hash: string; status: string }>();
+    return !!(cr && cr.status === 'saved');
+  }
+  if (item.source_type === 'JOURNAL') {
+    // `journals` table has no public/visibility column, so journal entries are private by default.
+    return false;
+  }
+  return true;
+}
+
 async function filterVisitorSafeItems(db: D1Database, items: ProjectItemRow[]): Promise<ProjectItemRow[]> {
   const safe: ProjectItemRow[] = [];
   for (const item of items) {
-    if (item.source_type === 'WRITING') {
-      const cr = await db
-        .prepare('SELECT id, status FROM creations WHERE id = ? AND owner_hash = ?')
-        .bind(item.source_id, item.owner_hash)
-        .first<{ id: string; status: string }>();
-      if (!cr || cr.status !== 'saved') continue;
+    if (await isItemPubliclyAuthorized(db, item.owner_hash, item)) {
+      safe.push(item);
     }
-    safe.push(item);
   }
   return safe;
 }
@@ -2709,7 +2733,7 @@ async function getExhibitionProjectRoute(request: Request, db: D1Database, proje
   const callerHash = await optionalOwnerHash(request);
   const isOwner = callerHash !== null && callerHash === project.owner_hash;
   if (!isOwner) {
-    const allowed = await canVisitorReadProject(db, project);
+    const allowed = await canVisitorReadProject(request, db, project);
     if (!allowed) return fail(404, 'not_found');
   }
 
@@ -2770,6 +2794,20 @@ async function updateExhibitionProjectRoute(request: Request, db: D1Database, ow
     publicationState = body.publicationState;
   }
 
+  const upgradingToPublic =
+    privacyScope === 'PUBLIC' && (existing.privacy_scope !== 'PUBLIC' || (publicationState === 'PUBLISHED' && existing.publication_state !== 'PUBLISHED'));
+  if (upgradingToPublic) {
+    const attached = await db
+      .prepare('SELECT * FROM exhibition_project_items WHERE exhibition_id = ?')
+      .bind(projectId)
+      .all<ProjectItemRow>();
+    for (const item of attached.results ?? []) {
+      if (!(await isItemPubliclyAuthorized(db, ownerHash, item))) {
+        return fail(403, 'private_source_cannot_be_public');
+      }
+    }
+  }
+
   const now = new Date().toISOString();
   await db
     .prepare(
@@ -2818,7 +2856,7 @@ async function listProjectCollectionsRoute(request: Request, db: D1Database, pro
   if (!project) return fail(404, 'not_found');
   const callerHash = await optionalOwnerHash(request);
   const isOwner = callerHash !== null && callerHash === project.owner_hash;
-  if (!isOwner && !(await canVisitorReadProject(db, project))) return fail(404, 'not_found');
+  if (!isOwner && !(await canVisitorReadProject(request, db, project))) return fail(404, 'not_found');
 
   const { results } = await db
     .prepare('SELECT * FROM exhibition_project_collections WHERE exhibition_id = ? ORDER BY sort_order ASC, created_at ASC')
@@ -2990,7 +3028,7 @@ async function listProjectItemsRoute(request: Request, db: D1Database, projectId
   if (!project) return fail(404, 'not_found');
   const callerHash = await optionalOwnerHash(request);
   const isOwner = callerHash !== null && callerHash === project.owner_hash;
-  if (!isOwner && !(await canVisitorReadProject(db, project))) return fail(404, 'not_found');
+  if (!isOwner && !(await canVisitorReadProject(request, db, project))) return fail(404, 'not_found');
 
   const { results } = await db
     .prepare('SELECT * FROM exhibition_project_items WHERE exhibition_id = ? ORDER BY sort_order ASC, created_at ASC')
@@ -3022,7 +3060,7 @@ async function createProjectItemRoute(request: Request, db: D1Database, ownerHas
 
   let sourceLabel = cleanCoreText(body.sourceLabel, 80);
 
-  // Source ownership and privacy invariants
+  // Server-side source ownership and privacy invariants (never trust client body.sourcePrivacy)
   if (sourceType === 'WRITING') {
     const cr = await db
       .prepare('SELECT id, owner_hash, title, status FROM creations WHERE id = ?')
@@ -3034,10 +3072,16 @@ async function createProjectItemRoute(request: Request, db: D1Database, ownerHas
       return fail(403, 'private_source_cannot_be_public');
     }
     if (!sourceLabel) sourceLabel = cr.title;
-  } else if (body.sourcePrivacy === 'private' && project.privacy_scope === 'PUBLIC') {
-    return fail(403, 'private_source_cannot_be_public');
-  } else if (sourceType === 'JOURNAL' && project.privacy_scope === 'PUBLIC' && body.sourcePrivacy !== 'public') {
-    return fail(403, 'private_source_cannot_be_public');
+  } else if (sourceType === 'JOURNAL') {
+    // `journals` table has no public/visibility column, so entries are private by default.
+    if (project.privacy_scope === 'PUBLIC') {
+      return fail(403, 'private_source_cannot_be_public');
+    }
+    const jRow = await db
+      .prepare('SELECT owner_hash FROM journals WHERE owner_hash = ?')
+      .bind(ownerHash)
+      .first<{ owner_hash: string }>();
+    if (!jRow) return fail(404, 'source_not_found');
   }
 
   let collectionId: string | null = null;
