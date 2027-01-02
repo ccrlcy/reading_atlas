@@ -475,7 +475,9 @@ function enterPersonalSpace(space: LibrarySpace, editMode: boolean, fromBuilding
 
 function getRoomParam(): string | null {
   try {
-    const slug = new URLSearchParams(window.location.search).get('room');
+    const params = new URLSearchParams(window.location.search);
+    // The app's own share links use ?room=<slug>; accept ?share=<slug> as an alias too.
+    const slug = params.get('room') ?? params.get('share');
     return slug && slug.trim() ? slug.trim() : null;
   } catch {
     return null;
@@ -485,8 +487,9 @@ function getRoomParam(): string | null {
 function clearRoomParamFromUrl(): void {
   try {
     const url = new URL(window.location.href);
-    if (!url.searchParams.has('room')) return;
+    if (!url.searchParams.has('room') && !url.searchParams.has('share')) return;
     url.searchParams.delete('room');
+    url.searchParams.delete('share');
     const query = url.searchParams.toString();
     window.history.replaceState(null, '', `${url.pathname}${query ? `?${query}` : ''}${url.hash}`);
   } catch {
@@ -1016,7 +1019,12 @@ void initCloudSync();
 
 interface DebugApi {
   ready: boolean;
-  openingCinematic: { play: () => boolean; skip: () => void; state: () => { playing: boolean; cut: number } };
+  openingCinematic: {
+    play: () => boolean;
+    skip: () => void;
+    seek: (seconds: number) => void;
+    state: () => { playing: boolean; cut: number; elapsed: number; totalDuration: number; cuts: number };
+  };
   setPreset: (id: string, instant?: boolean) => void;
   setTheme: (mode: ThemeMode, instant?: boolean) => void;
   setQuality: (q: Quality) => void;
@@ -1158,7 +1166,14 @@ const api: DebugApi = {
   openingCinematic: {
     play: () => openingCinematic?.play() ?? false,
     skip: () => openingCinematic?.skip(),
-    state: () => ({ playing: openingCinematic?.isPlaying ?? false, cut: openingCinematic?.currentCut ?? 0 })
+    seek: (seconds) => openingCinematic?.seek(seconds),
+    state: () => ({
+      playing: openingCinematic?.isPlaying ?? false,
+      cut: openingCinematic?.currentCut ?? 0,
+      elapsed: Number((openingCinematic?.currentTime ?? 0).toFixed(2)),
+      totalDuration: openingCinematic?.totalDuration ?? 0,
+      cuts: openingCinematic?.cutCount ?? 0
+    })
   },
   setPreset: (id, instant = true) => applyPreset(id, instant),
   setTheme: (mode, instant = true) => applyTheme(mode, instant),
@@ -1201,7 +1216,8 @@ const api: DebugApi = {
       y: Number(peabody.reader.group.position.y.toFixed(3)),
       z: Number(peabody.reader.group.position.z.toFixed(3)),
       headY: Number(peabody.reader.getHeadY().toFixed(3))
-    }
+    },
+    pose: peabody.reader.getPose()
   }),
   waitReader: () => peabody.waitReader(),
   waitFrames: (n) => peabody.waitFrames(n),

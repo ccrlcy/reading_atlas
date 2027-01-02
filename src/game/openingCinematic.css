@@ -10,6 +10,17 @@ body.is-cinematic .chrome {
   transition: opacity 0.35s ease;
 }
 
+/* The quest HUD, show-UI button and toast live outside .chrome (#ui-root
+   children), so hide them explicitly while the opening is on screen. */
+body.is-cinematic #quest-hud,
+body.is-cinematic #show-ui,
+body.is-cinematic #exp-toast {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
 body.is-cinematic #ui-root {
   pointer-events: none;
 }
@@ -99,6 +110,56 @@ body.is-cinematic #ui-root {
   background: #d7b477;
   transform: scaleX(0);
   transform-origin: left center;
+}
+
+/* ---------------- Caption over an on-stage drawer (Book Reader · MY STUDY) ---------------- */
+/* On desktop the drawer takes the right ~600px; keep the caption in the free scene area on the left. */
+body.is-cinematic.has-drawer .opening-cinematic__caption {
+  justify-self: start;
+  width: min(640px, calc(100vw - 640px));
+  padding: 26px 24px clamp(38px, 8vh, 92px);
+  background: linear-gradient(180deg, rgba(10, 12, 12, 0) 0%, rgba(10, 12, 12, 0.52) 42%, rgba(10, 12, 12, 0.74) 100%);
+}
+
+body.is-cinematic.has-drawer .opening-cinematic__title {
+  font-size: clamp(24px, 3.4vw, 42px);
+}
+
+body.is-cinematic.has-drawer .opening-cinematic__progress-track {
+  margin-right: 600px;
+}
+
+/* The sheet's own close control is not interactive during the intro; hide it so Skip Intro does not sit on top of it. */
+body.is-cinematic.has-drawer .sheet.is-open .sheet__close {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 899px) {
+  /* Narrow screens: the drawer spans the viewport width. End it above the caption
+     zone so neither the drawer content nor the caption is covered, and keep the
+     sheet header text clear of the Skip Intro button. */
+  body.is-cinematic.has-drawer .sheet.is-open {
+    bottom: clamp(190px, 25vh, 230px);
+  }
+  body.is-cinematic.has-drawer .sheet.is-open .sheet__head {
+    padding-right: 156px;
+  }
+  body.is-cinematic.has-drawer .opening-cinematic__caption {
+    justify-self: center;
+    width: 100%;
+    padding: 18px clamp(14px, 5vw, 28px) clamp(30px, 7vh, 62px);
+    background: linear-gradient(180deg, rgba(10, 12, 12, 0) 0%, rgba(10, 12, 12, 0.68) 34%, rgba(10, 12, 12, 0.88) 100%);
+  }
+  body.is-cinematic.has-drawer .opening-cinematic__title {
+    font-size: clamp(22px, 6.2vw, 32px);
+  }
+  body.is-cinematic.has-drawer .opening-cinematic__body {
+    margin-top: 8px;
+  }
+  body.is-cinematic.has-drawer .opening-cinematic__progress-track {
+    margin-right: 0;
+  }
 }
 
 @media (max-width: 760px) {
