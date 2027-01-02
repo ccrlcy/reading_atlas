@@ -243,7 +243,7 @@ READING ATLAS는 책을 읽는 행위만을 게임화하는 서비스가 아니�
 
 ## 14. 실제 구현 상태 (Opening Cinematic · 2027-01-02 QA 반영)
 
-> 구현 이력: PR #23 (`feature/opening-cinematic`, `main` 머지 `712fad1`) · QA·보완: 브랜치 `fix/opening-cinematic-qa` (**미머지·미배포**, 라이브 반영 전).
+> 구현 이력: PR #23 (`feature/opening-cinematic`, `main` 머지 `712fad1`) · QA·보완: PR #24 (`fix/opening-cinematic-qa`, 커밋 `6d6975b`) — **미머지·미배포**, 라이브 반영 전.
 > 이 절은 위 §1~§13의 기획 명세와 실제 구현을 구분해 기록한다.
 
 ### 14.1 구현된 것
