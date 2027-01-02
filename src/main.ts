@@ -133,7 +133,7 @@ function frameUpdate(dt: number): void {
     }
     checkDestinationArrival(pos.x, pos.z);
   }
-  if (bookReader?.isOpen()) {
+  if (bookReader?.isOpen() && !openingCinematic?.isPlaying) {
     readerDwellSec += dt;
     if (readerDwellSec >= 6) {
       recordActualReading('6초 이상 차분히 독서');
