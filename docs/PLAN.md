@@ -379,3 +379,21 @@
 - 빌드/타입: `npx tsc --noEmit` · `tsc --noEmit -p tsconfig.worker.json` · `npm run build` 모두 오류 0 (Node v22.19.0).
 - 미검증/한계: SwiftShader 약 1fps로 실시간 82초 자연 재생·전환 보간의 프레임 관찰은 못 하고 `seek`로 전 컷 구도·상태 + 81.8초→종료 경로만 실측했다. 실기기 GPU·iOS Safari/Android Chrome 미검증. 렌더 루프 `dt` 0.05초 상한으로 20fps 미만 기기에서는 재생 시간이 늘어날 수 있다. 컷씬 전용 오디오·클립 애니메이션 미구현.
 - 상태: PR #24 (`fix/opening-cinematic-qa`, 커밋 `6d6975b`) 리뷰 대기. **머지·라이브 배포 안 함.**
+
+## Exhibition Creation Phase 1 — Exhibition Core (`feature/exhibition-core`)
+
+- **상태:** 구현 완료 · PR 검토 대기 (자동 병합/라이브 배포/원격 D1 적용 미실행)
+- **기준 커밋:** `main` @ `13b5dfd` (PR #25 기획서 `docs/EXHIBITION_CREATION_SPEC.md` 포함)
+- **신규 마이그레이션:** `migrations/0006_exhibition_core.sql` (`exhibition_venues`, `exhibition_projects`, `exhibition_project_collections`, `exhibition_project_items` 추가, 기존 `0001`~`0005` 무변경)
+- **주요 기능:**
+  - 전시 프로젝트 CRUD (기본 `PRIVATE` / `DRAFT`)
+  - 공간 유형 2종 지원 (`PERSONAL_LIBRARY` 기존 공간 소유권 검증, `INDEPENDENT_VENUE` 독립 전시관)
+  - 전시별 사용자 정의 컬렉션 CRUD 및 순서 변경(`reorder`), 삭제 시 항목 `미분류` 해제(원본 보존)
+  - 원본 콘텐츠 참조 연결(`BOOK`, `QUOTE`, `WRITING`, `JOURNAL`, `OBJECT`), 비공개/초안 원본의 `PUBLIC` 전시 연결 서버 차단
+  - `ExhibitionCorePanel` UI (`MY LIBRARY -> 전시 관리 -> 내 전시 프로젝트`)
+- **검증:**
+  - `npm run build`: **PASS**
+  - 로컬 `node:sqlite` Worker API·보안·원본 보존·기존 Personal Exhibition 회귀 테스트: **PASS**
+  - Playwright 데스크톱/모바일 브라우저 UI 테스트: **NOT TESTED**
+  - 실제 iOS/Android 기기 테스트: **NOT TESTED**
+- **Phase 2 대기:** 3D 자유 배치 편집기, 독립 전시관 3D 씬 네비게이션, 큐레이터 노트/동선

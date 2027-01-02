@@ -51,6 +51,7 @@ import {
   pushCustomCollectionToCloud
 } from '../sync/cloudSync';
 import type { DrawerManager, ManagedDrawer } from './drawerManager';
+import { ExhibitionCorePanel } from './exhibitionCorePanel';
 
 export interface ExhibitionManagerCallbacks {
   /** Visitor-view toggle changed — the active 3D room should hide/show private items. */
@@ -128,8 +129,13 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
   private addOpen = false;
   private pendingDeleteId: string | null = null;
   private colPanelOpen = false;
+  private corePanelOpen = false;
   private editingColId: string | null = null;
   private pendingDeleteColId: string | null = null;
+  private readonly corePanel = new ExhibitionCorePanel(
+    () => this.spaceId,
+    () => this.render()
+  );
   private draft: AddDraft = {
     creationId: null,
     exhibitionType: 'frame',
@@ -342,6 +348,7 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
 
       <div class="exm__toolbar">
         <button class="exm__add" type="button" data-exm-add aria-expanded="${this.addOpen ? 'true' : 'false'}">+ 전시물 추가</button>
+        <button class="exm__visitor${this.corePanelOpen ? ' is-active' : ''}" type="button" data-exm-core-toggle aria-pressed="${this.corePanelOpen ? 'true' : 'false'}">내 전시 프로젝트</button>
         <button class="exm__visitor${this.colPanelOpen ? ' is-active' : ''}" type="button" data-exm-col-toggle aria-pressed="${this.colPanelOpen ? 'true' : 'false'}">컬렉션 관리</button>
         <button class="exm__visitor${this.visitorView ? ' is-active' : ''}" type="button" data-exm-visitor aria-pressed="${this.visitorView ? 'true' : 'false'}">
           <span class="exm__visitor-dot" aria-hidden="true"></span>방문자 관점 보기
@@ -352,6 +359,7 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
           ? `<div class="exm__notice" data-exm-visitor-notice>방문자 관점 — 비공개 전시물 ${privateCount}개가 숨겨졌습니다. 방문자에게는 공개 전시물 ${visible.length}개만 보입니다.</div>`
           : ''
       }
+      ${this.corePanelOpen ? this.corePanel.render() : ''}
       ${this.colPanelOpen ? this.renderCollectionsPanel(all) : ''}
       ${this.addOpen ? this.renderAddForm(creations) : ''}
 
@@ -683,6 +691,20 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
       this.setVisitorView(!this.visitorView);
       return;
     }
+    if (hit('[data-exm-core-toggle]')) {
+      this.corePanelOpen = !this.corePanelOpen;
+      if (this.corePanelOpen) {
+        this.colPanelOpen = false;
+        this.addOpen = false;
+        void this.corePanel.load();
+      }
+      this.render();
+      return;
+    }
+    if (this.corePanelOpen && target.closest('[data-exc-root]')) {
+      void this.corePanel.handleClick(target, this.element);
+      return;
+    }
     if (hit('[data-exm-col-toggle]')) {
       this.colPanelOpen = !this.colPanelOpen;
       this.editingColId = null;
@@ -860,6 +882,20 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
   private handleChange(e: Event): void {
     const target = e.target as HTMLElement | null;
     if (!target) return;
+
+    if (this.corePanelOpen && target.closest('[data-exc-root]')) {
+      if (target.matches('select[data-exc-item-creation]')) {
+        const val = (target as HTMLSelectElement).value;
+        const label = (target as HTMLSelectElement).selectedOptions?.[0]?.dataset.label ?? '';
+        const idEl = this.element.querySelector<HTMLInputElement>('[data-exc-item-source-id]');
+        const labelEl = this.element.querySelector<HTMLInputElement>('[data-exc-item-source-label]');
+        if (idEl) idEl.value = val;
+        if (labelEl && label) labelEl.value = label;
+        return;
+      }
+      void this.corePanel.handleChange(target);
+      return;
+    }
 
     if (target.matches('select[data-exm-collection]')) {
       const next = (target as HTMLSelectElement).value;

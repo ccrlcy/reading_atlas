@@ -1630,6 +1630,29 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
     return getExhibitionRoute(request, db, decodeURIComponent(segments[2]));
   }
 
+  /* Exhibition Core (Phase 1) reads: optional token — owner sees full data, visitors see only authorized published items. */
+  if (segments.length === 3 && segments[0] === 'api' && segments[1] === 'exhibition-projects' && method === 'GET') {
+    return getExhibitionProjectRoute(request, db, decodeURIComponent(segments[2]));
+  }
+  if (
+    segments.length === 4 &&
+    segments[0] === 'api' &&
+    segments[1] === 'exhibition-projects' &&
+    segments[3] === 'collections' &&
+    method === 'GET'
+  ) {
+    return listProjectCollectionsRoute(request, db, decodeURIComponent(segments[2]));
+  }
+  if (
+    segments.length === 4 &&
+    segments[0] === 'api' &&
+    segments[1] === 'exhibition-projects' &&
+    segments[3] === 'items' &&
+    method === 'GET'
+  ) {
+    return listProjectItemsRoute(request, db, decodeURIComponent(segments[2]));
+  }
+
   /* Everything below this line is owner-scoped. */
   const rawToken = request.headers.get('X-Owner-Token');
   if (rawToken === null || rawToken.trim() === '') return fail(401, 'missing_owner_token');
@@ -1747,6 +1770,65 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
     if (method === 'GET') return getCreation(db, owner, id);
     if (method === 'PUT') return updateCreation(request, db, owner, id);
     if (method === 'DELETE') return deleteCreation(db, owner, id);
+    return fail(405, 'method_not_allowed');
+  }
+
+  /* /api/exhibition-venues (Phase 1 independent venue CRUD) */
+  if (segments.length === 2 && segments[0] === 'api' && segments[1] === 'exhibition-venues') {
+    if (method === 'GET') return listExhibitionVenuesRoute(db, owner.ownerHash);
+    if (method === 'POST') return createExhibitionVenueRoute(request, db, owner.ownerHash);
+    return fail(405, 'method_not_allowed');
+  }
+  if (segments.length === 3 && segments[0] === 'api' && segments[1] === 'exhibition-venues') {
+    const venueId = decodeURIComponent(segments[2]);
+    if (method === 'PUT') return updateExhibitionVenueRoute(request, db, owner.ownerHash, venueId);
+    if (method === 'DELETE') return deleteExhibitionVenueRoute(db, owner.ownerHash, venueId);
+    return fail(405, 'method_not_allowed');
+  }
+
+  /* /api/exhibition-projects (Phase 1 top-level exhibition CRUD) */
+  if (segments.length === 2 && segments[0] === 'api' && segments[1] === 'exhibition-projects') {
+    if (method === 'GET') return listExhibitionProjectsRoute(db, owner.ownerHash);
+    if (method === 'POST') return createExhibitionProjectRoute(request, db, owner.ownerHash);
+    return fail(405, 'method_not_allowed');
+  }
+  if (segments.length === 3 && segments[0] === 'api' && segments[1] === 'exhibition-projects') {
+    const projectId = decodeURIComponent(segments[2]);
+    if (method === 'PUT') return updateExhibitionProjectRoute(request, db, owner.ownerHash, projectId);
+    if (method === 'DELETE') return deleteExhibitionProjectRoute(db, owner.ownerHash, projectId);
+    return fail(405, 'method_not_allowed');
+  }
+  if (segments.length === 4 && segments[0] === 'api' && segments[1] === 'exhibition-projects' && segments[3] === 'collections') {
+    const projectId = decodeURIComponent(segments[2]);
+    if (method === 'POST') return createProjectCollectionRoute(request, db, owner.ownerHash, projectId);
+    return fail(405, 'method_not_allowed');
+  }
+  if (
+    segments.length === 5 &&
+    segments[0] === 'api' &&
+    segments[1] === 'exhibition-projects' &&
+    segments[3] === 'collections' &&
+    segments[4] === 'reorder'
+  ) {
+    if (method !== 'PUT') return fail(405, 'method_not_allowed');
+    return reorderProjectCollectionsRoute(request, db, owner.ownerHash, decodeURIComponent(segments[2]));
+  }
+  if (segments.length === 5 && segments[0] === 'api' && segments[1] === 'exhibition-projects' && segments[3] === 'collections') {
+    const projectId = decodeURIComponent(segments[2]);
+    const colId = decodeURIComponent(segments[4]);
+    if (method === 'PUT') return updateProjectCollectionRoute(request, db, owner.ownerHash, projectId, colId);
+    if (method === 'DELETE') return deleteProjectCollectionRoute(db, owner.ownerHash, projectId, colId);
+    return fail(405, 'method_not_allowed');
+  }
+  if (segments.length === 4 && segments[0] === 'api' && segments[1] === 'exhibition-projects' && segments[3] === 'items') {
+    if (method === 'POST') return createProjectItemRoute(request, db, owner.ownerHash, decodeURIComponent(segments[2]));
+    return fail(405, 'method_not_allowed');
+  }
+  if (segments.length === 5 && segments[0] === 'api' && segments[1] === 'exhibition-projects' && segments[3] === 'items') {
+    const projectId = decodeURIComponent(segments[2]);
+    const itemId = decodeURIComponent(segments[4]);
+    if (method === 'PUT') return updateProjectItemRoute(request, db, owner.ownerHash, projectId, itemId);
+    if (method === 'DELETE') return deleteProjectItemRoute(db, owner.ownerHash, projectId, itemId);
     return fail(405, 'method_not_allowed');
   }
 
@@ -2220,6 +2302,916 @@ async function deleteCollectionRoute(db: D1Database, ownerHash: string, colId: s
     .run();
 
   return jsonResponse({ ok: true, deleted: colId, fallbackCollection: 'my_writings' });
+}
+
+/* ------------------------------------------------------------------ */
+/* Exhibition Core routes (Phase 1 · PR #26+)                          */
+/* ------------------------------------------------------------------ */
+
+const CORE_ID_RE = /^[a-zA-Z0-9_-]{3,64}$/;
+const CORE_VENUE_TYPES = new Set(['PERSONAL_LIBRARY', 'INDEPENDENT_VENUE']);
+const CORE_PRIVACY_SCOPES = new Set(['PRIVATE', 'VISITORS', 'PUBLIC']);
+const CORE_PUB_STATES = new Set(['DRAFT', 'PUBLISHED']);
+const CORE_SOURCE_TYPES = new Set(['BOOK', 'QUOTE', 'WRITING', 'JOURNAL', 'OBJECT']);
+
+const MAX_VENUES_PER_OWNER = 12;
+const MAX_PROJECTS_PER_OWNER = 30;
+const MAX_COLLECTIONS_PER_PROJECT = 24;
+const MAX_ITEMS_PER_PROJECT = 120;
+
+interface VenueRow {
+  id: string;
+  owner_hash: string;
+  name: string;
+  description: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ProjectRow {
+  id: string;
+  owner_hash: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  cover_image: string;
+  theme: string;
+  venue_type: string;
+  space_id: string | null;
+  venue_id: string | null;
+  privacy_scope: string;
+  publication_state: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ProjectCollectionRow {
+  id: string;
+  exhibition_id: string;
+  owner_hash: string;
+  name: string;
+  description: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ProjectItemRow {
+  id: string;
+  exhibition_id: string;
+  collection_id: string | null;
+  owner_hash: string;
+  source_type: string;
+  source_id: string;
+  source_label: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function cleanCoreText(raw: unknown, maxLen: number): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/<[^>]*>/g, '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function cleanCoverUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/') || trimmed.startsWith('https://')) {
+    return trimmed.slice(0, 300);
+  }
+  return '';
+}
+
+function genCoreId(prefix: string): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${prefix}_${hex}`;
+}
+
+async function optionalOwnerHash(request: Request): Promise<string | null> {
+  const raw = request.headers.get('X-Owner-Token');
+  if (!raw || raw.trim() === '') return null;
+  const token = raw.trim();
+  if (!isValidOwnerToken(token)) return null;
+  return sha256Hex(token);
+}
+
+function venueJson(row: VenueRow, exhibitionCount?: number): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+  if (exhibitionCount !== undefined) out.exhibitionCount = exhibitionCount;
+  return out;
+}
+
+function projectJson(row: ProjectRow, counts?: { collectionCount: number; itemCount: number }): Record<string, unknown> {
+  return {
+    id: row.id,
+    title: row.title,
+    subtitle: row.subtitle,
+    description: row.description,
+    coverImage: row.cover_image,
+    theme: row.theme,
+    venueType: row.venue_type,
+    spaceId: row.space_id,
+    venueId: row.venue_id,
+    privacyScope: row.privacy_scope,
+    publicationState: row.publication_state,
+    collectionCount: counts?.collectionCount ?? 0,
+    itemCount: counts?.itemCount ?? 0,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function projectCollectionJson(row: ProjectCollectionRow): Record<string, unknown> {
+  return {
+    id: row.id,
+    exhibitionId: row.exhibition_id,
+    name: row.name,
+    description: row.description,
+    sortOrder: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function projectItemJson(row: ProjectItemRow): Record<string, unknown> {
+  return {
+    id: row.id,
+    exhibitionId: row.exhibition_id,
+    collectionId: row.collection_id,
+    sourceType: row.source_type,
+    sourceId: row.source_id,
+    sourceLabel: row.source_label,
+    sortOrder: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function extractShareSlug(request: Request): string {
+  const headerSlug = request.headers.get('X-Share-Slug')?.trim() ?? '';
+  if (headerSlug) return headerSlug;
+  try {
+    const url = new URL(request.url);
+    return url.searchParams.get('share')?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+async function canVisitorReadProject(request: Request, db: D1Database, project: ProjectRow): Promise<boolean> {
+  if (project.publication_state !== 'PUBLISHED') return false;
+  if (project.privacy_scope === 'PUBLIC') return true;
+  if (project.privacy_scope === 'VISITORS') {
+    const providedSlug = extractShareSlug(request);
+    if (!providedSlug) return false;
+    if (project.venue_type === 'PERSONAL_LIBRARY' && project.space_id) {
+      const space = await db
+        .prepare('SELECT share_slug FROM spaces WHERE id = ?')
+        .bind(project.space_id)
+        .first<{ share_slug: string | null }>();
+      return !!(space && space.share_slug && space.share_slug.trim() !== '' && space.share_slug === providedSlug);
+    }
+    return false;
+  }
+  return false;
+}
+
+async function listExhibitionVenuesRoute(db: D1Database, ownerHash: string): Promise<Response> {
+  const { results } = await db
+    .prepare('SELECT id, owner_hash, name, description, created_at, updated_at FROM exhibition_venues WHERE owner_hash = ? ORDER BY updated_at DESC')
+    .bind(ownerHash)
+    .all<VenueRow>();
+  const countRows = await db
+    .prepare('SELECT venue_id, COUNT(*) AS cnt FROM exhibition_projects WHERE owner_hash = ? AND venue_id IS NOT NULL GROUP BY venue_id')
+    .bind(ownerHash)
+    .all<{ venue_id: string; cnt: number }>();
+  const counts = new Map<string, number>();
+  for (const r of countRows.results ?? []) counts.set(r.venue_id, Number(r.cnt ?? 0));
+  return jsonResponse({ ok: true, venues: (results ?? []).map((v) => venueJson(v, counts.get(v.id) ?? 0)) });
+}
+
+async function createExhibitionVenueRoute(request: Request, db: D1Database, ownerHash: string): Promise<Response> {
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return fail(400, 'invalid_json');
+  }
+  const name = cleanCoreText(body.name, 48);
+  const description = cleanCoreText(body.description, 200);
+  if (!name) return fail(400, 'invalid_name');
+
+  const countRow = await db
+    .prepare('SELECT COUNT(*) AS cnt FROM exhibition_venues WHERE owner_hash = ?')
+    .bind(ownerHash)
+    .first<{ cnt: number }>();
+  if (Number(countRow?.cnt ?? 0) >= MAX_VENUES_PER_OWNER) return fail(409, 'venue_limit_reached');
+
+  const id = typeof body.id === 'string' && CORE_ID_RE.test(body.id) ? body.id : genCoreId('ven');
+  const existing = await db.prepare('SELECT id FROM exhibition_venues WHERE id = ?').bind(id).first<{ id: string }>();
+  if (existing) return fail(409, 'id_conflict');
+
+  const now = new Date().toISOString();
+  await db
+    .prepare('INSERT INTO exhibition_venues (id, owner_hash, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(id, ownerHash, name, description, now, now)
+    .run();
+
+  return jsonResponse(
+    { ok: true, venue: venueJson({ id, owner_hash: ownerHash, name, description, created_at: now, updated_at: now }, 0) },
+    201
+  );
+}
+
+async function updateExhibitionVenueRoute(request: Request, db: D1Database, ownerHash: string, venueId: string): Promise<Response> {
+  if (!CORE_ID_RE.test(venueId)) return fail(400, 'invalid_id');
+  const existing = await db
+    .prepare('SELECT id, owner_hash, name, description, created_at, updated_at FROM exhibition_venues WHERE id = ?')
+    .bind(venueId)
+    .first<VenueRow>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return fail(400, 'invalid_json');
+  }
+  const name = body.name !== undefined ? cleanCoreText(body.name, 48) : existing.name;
+  const description = body.description !== undefined ? cleanCoreText(body.description, 200) : existing.description;
+  if (!name) return fail(400, 'invalid_name');
+
+  const now = new Date().toISOString();
+  await db
+    .prepare('UPDATE exhibition_venues SET name = ?, description = ?, updated_at = ? WHERE id = ? AND owner_hash = ?')
+    .bind(name, description, now, venueId, ownerHash)
+    .run();
+  return jsonResponse({
+    ok: true,
+    venue: venueJson({ ...existing, name, description, updated_at: now })
+  });
+}
+
+async function deleteExhibitionVenueRoute(db: D1Database, ownerHash: string, venueId: string): Promise<Response> {
+  if (!CORE_ID_RE.test(venueId)) return fail(400, 'invalid_id');
+  const existing = await db
+    .prepare('SELECT id, owner_hash FROM exhibition_venues WHERE id = ?')
+    .bind(venueId)
+    .first<{ id: string; owner_hash: string }>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  const inUse = await db
+    .prepare('SELECT COUNT(*) AS cnt FROM exhibition_projects WHERE venue_id = ?')
+    .bind(venueId)
+    .first<{ cnt: number }>();
+  if (Number(inUse?.cnt ?? 0) > 0) return fail(409, 'venue_in_use');
+
+  await db.prepare('DELETE FROM exhibition_venues WHERE id = ? AND owner_hash = ?').bind(venueId, ownerHash).run();
+  return jsonResponse({ ok: true, deleted: venueId });
+}
+
+async function listExhibitionProjectsRoute(db: D1Database, ownerHash: string): Promise<Response> {
+  const { results } = await db
+    .prepare('SELECT * FROM exhibition_projects WHERE owner_hash = ? ORDER BY updated_at DESC')
+    .bind(ownerHash)
+    .all<ProjectRow>();
+  const colCountsRaw = await db
+    .prepare('SELECT exhibition_id, COUNT(*) AS cnt FROM exhibition_project_collections WHERE owner_hash = ? GROUP BY exhibition_id')
+    .bind(ownerHash)
+    .all<{ exhibition_id: string; cnt: number }>();
+  const itemCountsRaw = await db
+    .prepare('SELECT exhibition_id, COUNT(*) AS cnt FROM exhibition_project_items WHERE owner_hash = ? GROUP BY exhibition_id')
+    .bind(ownerHash)
+    .all<{ exhibition_id: string; cnt: number }>();
+  const colCounts = new Map<string, number>();
+  const itemCounts = new Map<string, number>();
+  for (const r of colCountsRaw.results ?? []) colCounts.set(r.exhibition_id, Number(r.cnt ?? 0));
+  for (const r of itemCountsRaw.results ?? []) itemCounts.set(r.exhibition_id, Number(r.cnt ?? 0));
+
+  return jsonResponse({
+    ok: true,
+    exhibitions: (results ?? []).map((p) =>
+      projectJson(p, { collectionCount: colCounts.get(p.id) ?? 0, itemCount: itemCounts.get(p.id) ?? 0 })
+    )
+  });
+}
+
+async function createExhibitionProjectRoute(request: Request, db: D1Database, ownerHash: string): Promise<Response> {
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return fail(400, 'invalid_json');
+  }
+
+  const title = cleanCoreText(body.title, 60);
+  if (!title) return fail(400, 'invalid_title');
+  const subtitle = cleanCoreText(body.subtitle, 100);
+  const description = cleanCoreText(body.description, 600);
+  const coverImage = cleanCoverUrl(body.coverImage);
+  const theme = cleanCoreText(body.theme, 40);
+
+  const venueType = typeof body.venueType === 'string' && CORE_VENUE_TYPES.has(body.venueType) ? body.venueType : null;
+  if (!venueType) return fail(400, 'invalid_venue_type');
+
+  const privacyScope =
+    typeof body.privacyScope === 'string' && CORE_PRIVACY_SCOPES.has(body.privacyScope) ? body.privacyScope : 'PRIVATE';
+  const publicationState =
+    typeof body.publicationState === 'string' && CORE_PUB_STATES.has(body.publicationState) ? body.publicationState : 'DRAFT';
+
+  const countRow = await db
+    .prepare('SELECT COUNT(*) AS cnt FROM exhibition_projects WHERE owner_hash = ?')
+    .bind(ownerHash)
+    .first<{ cnt: number }>();
+  if (Number(countRow?.cnt ?? 0) >= MAX_PROJECTS_PER_OWNER) return fail(409, 'exhibition_limit_reached');
+
+  let spaceId: string | null = null;
+  let venueId: string | null = null;
+
+  if (venueType === 'PERSONAL_LIBRARY') {
+    const rawSpace = typeof body.spaceId === 'string' ? body.spaceId.trim() : '';
+    if (!rawSpace || !SPACE_ID_RE.test(rawSpace)) return fail(400, 'invalid_space_id');
+    const space = await db
+      .prepare('SELECT id, owner_hash FROM spaces WHERE id = ?')
+      .bind(rawSpace)
+      .first<{ id: string; owner_hash: string }>();
+    if (!space) return fail(404, 'space_not_found');
+    if (space.owner_hash !== ownerHash) return fail(403, 'forbidden');
+    spaceId = rawSpace;
+  } else {
+    const rawVenue = typeof body.venueId === 'string' ? body.venueId.trim() : '';
+    if (!rawVenue || !CORE_ID_RE.test(rawVenue)) return fail(400, 'invalid_venue_id');
+    const venue = await db
+      .prepare('SELECT id, owner_hash FROM exhibition_venues WHERE id = ?')
+      .bind(rawVenue)
+      .first<{ id: string; owner_hash: string }>();
+    if (!venue) return fail(404, 'venue_not_found');
+    if (venue.owner_hash !== ownerHash) return fail(403, 'forbidden');
+    venueId = rawVenue;
+  }
+
+  const id = typeof body.id === 'string' && CORE_ID_RE.test(body.id) ? body.id : genCoreId('exp');
+  const existing = await db.prepare('SELECT id FROM exhibition_projects WHERE id = ?').bind(id).first<{ id: string }>();
+  if (existing) return fail(409, 'id_conflict');
+
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO exhibition_projects
+        (id, owner_hash, title, subtitle, description, cover_image, theme, venue_type, space_id, venue_id, privacy_scope, publication_state, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(id, ownerHash, title, subtitle, description, coverImage, theme, venueType, spaceId, venueId, privacyScope, publicationState, now, now)
+    .run();
+
+  const row: ProjectRow = {
+    id,
+    owner_hash: ownerHash,
+    title,
+    subtitle,
+    description,
+    cover_image: coverImage,
+    theme,
+    venue_type: venueType,
+    space_id: spaceId,
+    venue_id: venueId,
+    privacy_scope: privacyScope,
+    publication_state: publicationState,
+    created_at: now,
+    updated_at: now
+  };
+  return jsonResponse({ ok: true, exhibition: projectJson(row, { collectionCount: 0, itemCount: 0 }) }, 201);
+}
+
+async function isItemPubliclyAuthorized(db: D1Database, ownerHash: string, item: ProjectItemRow): Promise<boolean> {
+  if (item.owner_hash !== ownerHash) return false;
+  if (item.source_type === 'WRITING') {
+    const cr = await db
+      .prepare('SELECT id, owner_hash, status FROM creations WHERE id = ? AND owner_hash = ?')
+      .bind(item.source_id, ownerHash)
+      .first<{ id: string; owner_hash: string; status: string }>();
+    return !!(cr && cr.status === 'saved');
+  }
+  if (item.source_type === 'JOURNAL') {
+    // `journals` table has no public/visibility column, so journal entries are private by default.
+    return false;
+  }
+  return true;
+}
+
+async function filterVisitorSafeItems(db: D1Database, items: ProjectItemRow[]): Promise<ProjectItemRow[]> {
+  const safe: ProjectItemRow[] = [];
+  for (const item of items) {
+    if (await isItemPubliclyAuthorized(db, item.owner_hash, item)) {
+      safe.push(item);
+    }
+  }
+  return safe;
+}
+
+async function getExhibitionProjectRoute(request: Request, db: D1Database, projectId: string): Promise<Response> {
+  if (!CORE_ID_RE.test(projectId)) return fail(400, 'invalid_id');
+  const project = await db.prepare('SELECT * FROM exhibition_projects WHERE id = ?').bind(projectId).first<ProjectRow>();
+  if (!project) return fail(404, 'not_found');
+
+  const callerHash = await optionalOwnerHash(request);
+  const isOwner = callerHash !== null && callerHash === project.owner_hash;
+  if (!isOwner) {
+    const allowed = await canVisitorReadProject(request, db, project);
+    if (!allowed) return fail(404, 'not_found');
+  }
+
+  const colRes = await db
+    .prepare('SELECT * FROM exhibition_project_collections WHERE exhibition_id = ? ORDER BY sort_order ASC, created_at ASC')
+    .bind(projectId)
+    .all<ProjectCollectionRow>();
+  const itemRes = await db
+    .prepare('SELECT * FROM exhibition_project_items WHERE exhibition_id = ? ORDER BY sort_order ASC, created_at ASC')
+    .bind(projectId)
+    .all<ProjectItemRow>();
+  const collections = colRes.results ?? [];
+  const rawItems = itemRes.results ?? [];
+  const items = isOwner ? rawItems : await filterVisitorSafeItems(db, rawItems);
+
+  return jsonResponse({
+    ok: true,
+    exhibition: projectJson(project, { collectionCount: collections.length, itemCount: items.length }),
+    collections: collections.map(projectCollectionJson),
+    items: items.map(projectItemJson),
+    isOwner
+  });
+}
+
+async function updateExhibitionProjectRoute(request: Request, db: D1Database, ownerHash: string, projectId: string): Promise<Response> {
+  if (!CORE_ID_RE.test(projectId)) return fail(400, 'invalid_id');
+  const existing = await db.prepare('SELECT * FROM exhibition_projects WHERE id = ?').bind(projectId).first<ProjectRow>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return fail(400, 'invalid_json');
+  }
+
+  const title = body.title !== undefined ? cleanCoreText(body.title, 60) : existing.title;
+  if (!title) return fail(400, 'invalid_title');
+  const subtitle = body.subtitle !== undefined ? cleanCoreText(body.subtitle, 100) : existing.subtitle;
+  const description = body.description !== undefined ? cleanCoreText(body.description, 600) : existing.description;
+  const coverImage = body.coverImage !== undefined ? cleanCoverUrl(body.coverImage) : existing.cover_image;
+  const theme = body.theme !== undefined ? cleanCoreText(body.theme, 40) : existing.theme;
+
+  let privacyScope = existing.privacy_scope;
+  if (body.privacyScope !== undefined) {
+    if (typeof body.privacyScope !== 'string' || !CORE_PRIVACY_SCOPES.has(body.privacyScope)) {
+      return fail(400, 'invalid_privacy_scope');
+    }
+    privacyScope = body.privacyScope;
+  }
+
+  let publicationState = existing.publication_state;
+  if (body.publicationState !== undefined) {
+    if (typeof body.publicationState !== 'string' || !CORE_PUB_STATES.has(body.publicationState)) {
+      return fail(400, 'invalid_publication_state');
+    }
+    publicationState = body.publicationState;
+  }
+
+  const upgradingToPublic =
+    privacyScope === 'PUBLIC' && (existing.privacy_scope !== 'PUBLIC' || (publicationState === 'PUBLISHED' && existing.publication_state !== 'PUBLISHED'));
+  if (upgradingToPublic) {
+    const attached = await db
+      .prepare('SELECT * FROM exhibition_project_items WHERE exhibition_id = ?')
+      .bind(projectId)
+      .all<ProjectItemRow>();
+    for (const item of attached.results ?? []) {
+      if (!(await isItemPubliclyAuthorized(db, ownerHash, item))) {
+        return fail(403, 'private_source_cannot_be_public');
+      }
+    }
+  }
+
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      `UPDATE exhibition_projects
+         SET title = ?, subtitle = ?, description = ?, cover_image = ?, theme = ?, privacy_scope = ?, publication_state = ?, updated_at = ?
+       WHERE id = ? AND owner_hash = ?`
+    )
+    .bind(title, subtitle, description, coverImage, theme, privacyScope, publicationState, now, projectId, ownerHash)
+    .run();
+
+  return jsonResponse({
+    ok: true,
+    exhibition: projectJson({
+      ...existing,
+      title,
+      subtitle,
+      description,
+      cover_image: coverImage,
+      theme,
+      privacy_scope: privacyScope,
+      publication_state: publicationState,
+      updated_at: now
+    })
+  });
+}
+
+async function deleteExhibitionProjectRoute(db: D1Database, ownerHash: string, projectId: string): Promise<Response> {
+  if (!CORE_ID_RE.test(projectId)) return fail(400, 'invalid_id');
+  const existing = await db
+    .prepare('SELECT id, owner_hash FROM exhibition_projects WHERE id = ?')
+    .bind(projectId)
+    .first<{ id: string; owner_hash: string }>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  // Remove project + its collections + its item links ONLY. Source creations/books/journals are untouched.
+  await db.prepare('DELETE FROM exhibition_project_items WHERE exhibition_id = ? AND owner_hash = ?').bind(projectId, ownerHash).run();
+  await db.prepare('DELETE FROM exhibition_project_collections WHERE exhibition_id = ? AND owner_hash = ?').bind(projectId, ownerHash).run();
+  await db.prepare('DELETE FROM exhibition_projects WHERE id = ? AND owner_hash = ?').bind(projectId, ownerHash).run();
+  return jsonResponse({ ok: true, deleted: projectId });
+}
+
+async function listProjectCollectionsRoute(request: Request, db: D1Database, projectId: string): Promise<Response> {
+  if (!CORE_ID_RE.test(projectId)) return fail(400, 'invalid_id');
+  const project = await db.prepare('SELECT * FROM exhibition_projects WHERE id = ?').bind(projectId).first<ProjectRow>();
+  if (!project) return fail(404, 'not_found');
+  const callerHash = await optionalOwnerHash(request);
+  const isOwner = callerHash !== null && callerHash === project.owner_hash;
+  if (!isOwner && !(await canVisitorReadProject(request, db, project))) return fail(404, 'not_found');
+
+  const { results } = await db
+    .prepare('SELECT * FROM exhibition_project_collections WHERE exhibition_id = ? ORDER BY sort_order ASC, created_at ASC')
+    .bind(projectId)
+    .all<ProjectCollectionRow>();
+  return jsonResponse({ ok: true, collections: (results ?? []).map(projectCollectionJson) });
+}
+
+async function createProjectCollectionRoute(request: Request, db: D1Database, ownerHash: string, projectId: string): Promise<Response> {
+  if (!CORE_ID_RE.test(projectId)) return fail(400, 'invalid_id');
+  const project = await db
+    .prepare('SELECT id, owner_hash FROM exhibition_projects WHERE id = ?')
+    .bind(projectId)
+    .first<{ id: string; owner_hash: string }>();
+  if (!project) return fail(404, 'not_found');
+  if (project.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return fail(400, 'invalid_json');
+  }
+  const name = cleanCoreText(body.name, 32);
+  const description = cleanCoreText(body.description, 120);
+  if (!name) return fail(400, 'invalid_name');
+
+  const countRow = await db
+    .prepare('SELECT COUNT(*) AS cnt FROM exhibition_project_collections WHERE exhibition_id = ?')
+    .bind(projectId)
+    .first<{ cnt: number }>();
+  if (Number(countRow?.cnt ?? 0) >= MAX_COLLECTIONS_PER_PROJECT) return fail(409, 'collection_limit_reached');
+
+  const dup = await db
+    .prepare('SELECT id FROM exhibition_project_collections WHERE exhibition_id = ? AND LOWER(name) = LOWER(?)')
+    .bind(projectId, name)
+    .first<{ id: string }>();
+  if (dup) return fail(409, 'duplicate_name');
+
+  const id = typeof body.id === 'string' && CORE_ID_RE.test(body.id) ? body.id : genCoreId('pcol');
+  const sortOrder = typeof body.sortOrder === 'number' && Number.isFinite(body.sortOrder)
+    ? Math.max(0, Math.min(999, Math.trunc(body.sortOrder)))
+    : Number(countRow?.cnt ?? 0);
+  const now = new Date().toISOString();
+
+  await db
+    .prepare(
+      'INSERT INTO exhibition_project_collections (id, exhibition_id, owner_hash, name, description, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    )
+    .bind(id, projectId, ownerHash, name, description, sortOrder, now, now)
+    .run();
+
+  return jsonResponse(
+    {
+      ok: true,
+      collection: projectCollectionJson({
+        id,
+        exhibition_id: projectId,
+        owner_hash: ownerHash,
+        name,
+        description,
+        sort_order: sortOrder,
+        created_at: now,
+        updated_at: now
+      })
+    },
+    201
+  );
+}
+
+async function reorderProjectCollectionsRoute(request: Request, db: D1Database, ownerHash: string, projectId: string): Promise<Response> {
+  if (!CORE_ID_RE.test(projectId)) return fail(400, 'invalid_id');
+  const project = await db
+    .prepare('SELECT id, owner_hash FROM exhibition_projects WHERE id = ?')
+    .bind(projectId)
+    .first<{ id: string; owner_hash: string }>();
+  if (!project) return fail(404, 'not_found');
+  if (project.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return fail(400, 'invalid_json');
+  }
+  if (!Array.isArray(body.ids)) return fail(400, 'invalid_ids');
+  const ids = body.ids.filter((x): x is string => typeof x === 'string' && CORE_ID_RE.test(x));
+  const now = new Date().toISOString();
+  for (let idx = 0; idx < ids.length; idx++) {
+    await db
+      .prepare('UPDATE exhibition_project_collections SET sort_order = ?, updated_at = ? WHERE id = ? AND exhibition_id = ? AND owner_hash = ?')
+      .bind(idx, now, ids[idx], projectId, ownerHash)
+      .run();
+  }
+  return jsonResponse({ ok: true, ordered: ids });
+}
+
+async function updateProjectCollectionRoute(
+  request: Request,
+  db: D1Database,
+  ownerHash: string,
+  projectId: string,
+  colId: string
+): Promise<Response> {
+  if (!CORE_ID_RE.test(projectId) || !CORE_ID_RE.test(colId)) return fail(400, 'invalid_id');
+  const existing = await db
+    .prepare('SELECT * FROM exhibition_project_collections WHERE id = ? AND exhibition_id = ?')
+    .bind(colId, projectId)
+    .first<ProjectCollectionRow>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return fail(400, 'invalid_json');
+  }
+  const name = body.name !== undefined ? cleanCoreText(body.name, 32) : existing.name;
+  const description = body.description !== undefined ? cleanCoreText(body.description, 120) : existing.description;
+  const sortOrder =
+    typeof body.sortOrder === 'number' && Number.isFinite(body.sortOrder)
+      ? Math.max(0, Math.min(999, Math.trunc(body.sortOrder)))
+      : existing.sort_order;
+  if (!name) return fail(400, 'invalid_name');
+
+  const dup = await db
+    .prepare('SELECT id FROM exhibition_project_collections WHERE exhibition_id = ? AND LOWER(name) = LOWER(?) AND id != ?')
+    .bind(projectId, name, colId)
+    .first<{ id: string }>();
+  if (dup) return fail(409, 'duplicate_name');
+
+  const now = new Date().toISOString();
+  await db
+    .prepare('UPDATE exhibition_project_collections SET name = ?, description = ?, sort_order = ?, updated_at = ? WHERE id = ? AND exhibition_id = ? AND owner_hash = ?')
+    .bind(name, description, sortOrder, now, colId, projectId, ownerHash)
+    .run();
+  return jsonResponse({
+    ok: true,
+    collection: projectCollectionJson({ ...existing, name, description, sort_order: sortOrder, updated_at: now })
+  });
+}
+
+async function deleteProjectCollectionRoute(db: D1Database, ownerHash: string, projectId: string, colId: string): Promise<Response> {
+  if (!CORE_ID_RE.test(projectId) || !CORE_ID_RE.test(colId)) return fail(400, 'invalid_id');
+  const existing = await db
+    .prepare('SELECT id, owner_hash FROM exhibition_project_collections WHERE id = ? AND exhibition_id = ?')
+    .bind(colId, projectId)
+    .first<{ id: string; owner_hash: string }>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  const now = new Date().toISOString();
+  // Detach items from the deleted collection; never delete items or source content.
+  await db
+    .prepare('UPDATE exhibition_project_items SET collection_id = NULL, updated_at = ? WHERE collection_id = ? AND exhibition_id = ? AND owner_hash = ?')
+    .bind(now, colId, projectId, ownerHash)
+    .run();
+  await db
+    .prepare('DELETE FROM exhibition_project_collections WHERE id = ? AND exhibition_id = ? AND owner_hash = ?')
+    .bind(colId, projectId, ownerHash)
+    .run();
+  return jsonResponse({ ok: true, deleted: colId, detached: true });
+}
+
+async function listProjectItemsRoute(request: Request, db: D1Database, projectId: string): Promise<Response> {
+  if (!CORE_ID_RE.test(projectId)) return fail(400, 'invalid_id');
+  const project = await db.prepare('SELECT * FROM exhibition_projects WHERE id = ?').bind(projectId).first<ProjectRow>();
+  if (!project) return fail(404, 'not_found');
+  const callerHash = await optionalOwnerHash(request);
+  const isOwner = callerHash !== null && callerHash === project.owner_hash;
+  if (!isOwner && !(await canVisitorReadProject(request, db, project))) return fail(404, 'not_found');
+
+  const { results } = await db
+    .prepare('SELECT * FROM exhibition_project_items WHERE exhibition_id = ? ORDER BY sort_order ASC, created_at ASC')
+    .bind(projectId)
+    .all<ProjectItemRow>();
+  const rawItems = results ?? [];
+  const items = isOwner ? rawItems : await filterVisitorSafeItems(db, rawItems);
+  return jsonResponse({ ok: true, items: items.map(projectItemJson) });
+}
+
+async function createProjectItemRoute(request: Request, db: D1Database, ownerHash: string, projectId: string): Promise<Response> {
+  if (!CORE_ID_RE.test(projectId)) return fail(400, 'invalid_id');
+  const project = await db.prepare('SELECT * FROM exhibition_projects WHERE id = ?').bind(projectId).first<ProjectRow>();
+  if (!project) return fail(404, 'not_found');
+  if (project.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return fail(400, 'invalid_json');
+  }
+
+  const sourceType = typeof body.sourceType === 'string' && CORE_SOURCE_TYPES.has(body.sourceType) ? body.sourceType : null;
+  if (!sourceType) return fail(400, 'invalid_source_type');
+
+  const sourceId = typeof body.sourceId === 'string' ? body.sourceId.trim().slice(0, 120) : '';
+  if (!sourceId || !/^[a-zA-Z0-9_.:-]+$/.test(sourceId)) return fail(400, 'invalid_source_id');
+
+  let sourceLabel = cleanCoreText(body.sourceLabel, 80);
+
+  // Server-side source ownership and privacy invariants (never trust client body.sourcePrivacy)
+  if (sourceType === 'WRITING') {
+    const cr = await db
+      .prepare('SELECT id, owner_hash, title, status FROM creations WHERE id = ?')
+      .bind(sourceId)
+      .first<{ id: string; owner_hash: string; title: string; status: string }>();
+    if (!cr) return fail(404, 'source_not_found');
+    if (cr.owner_hash !== ownerHash) return fail(403, 'forbidden');
+    if (project.privacy_scope === 'PUBLIC' && cr.status !== 'saved') {
+      return fail(403, 'private_source_cannot_be_public');
+    }
+    if (!sourceLabel) sourceLabel = cr.title;
+  } else if (sourceType === 'JOURNAL') {
+    // `journals` table has no public/visibility column, so entries are private by default.
+    if (project.privacy_scope === 'PUBLIC') {
+      return fail(403, 'private_source_cannot_be_public');
+    }
+    const jRow = await db
+      .prepare('SELECT owner_hash FROM journals WHERE owner_hash = ?')
+      .bind(ownerHash)
+      .first<{ owner_hash: string }>();
+    if (!jRow) return fail(404, 'source_not_found');
+  }
+
+  let collectionId: string | null = null;
+  if (typeof body.collectionId === 'string' && body.collectionId.trim() !== '') {
+    const cid = body.collectionId.trim();
+    if (!CORE_ID_RE.test(cid)) return fail(400, 'invalid_collection_id');
+    const col = await db
+      .prepare('SELECT id, owner_hash, exhibition_id FROM exhibition_project_collections WHERE id = ?')
+      .bind(cid)
+      .first<{ id: string; owner_hash: string; exhibition_id: string }>();
+    if (!col) return fail(404, 'collection_not_found');
+    if (col.owner_hash !== ownerHash || col.exhibition_id !== projectId) return fail(403, 'forbidden');
+    collectionId = cid;
+  }
+
+  const countRow = await db
+    .prepare('SELECT COUNT(*) AS cnt FROM exhibition_project_items WHERE exhibition_id = ?')
+    .bind(projectId)
+    .first<{ cnt: number }>();
+  if (Number(countRow?.cnt ?? 0) >= MAX_ITEMS_PER_PROJECT) return fail(409, 'item_limit_reached');
+
+  const dup = await db
+    .prepare('SELECT id FROM exhibition_project_items WHERE exhibition_id = ? AND source_type = ? AND source_id = ?')
+    .bind(projectId, sourceType, sourceId)
+    .first<{ id: string }>();
+  if (dup) return fail(409, 'duplicate_item');
+
+  const id = typeof body.id === 'string' && CORE_ID_RE.test(body.id) ? body.id : genCoreId('pit');
+  const sortOrder = typeof body.sortOrder === 'number' && Number.isFinite(body.sortOrder)
+    ? Math.max(0, Math.min(999, Math.trunc(body.sortOrder)))
+    : Number(countRow?.cnt ?? 0);
+  const now = new Date().toISOString();
+
+  await db
+    .prepare(
+      `INSERT INTO exhibition_project_items
+        (id, exhibition_id, collection_id, owner_hash, source_type, source_id, source_label, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(id, projectId, collectionId, ownerHash, sourceType, sourceId, sourceLabel, sortOrder, now, now)
+    .run();
+
+  return jsonResponse(
+    {
+      ok: true,
+      item: projectItemJson({
+        id,
+        exhibition_id: projectId,
+        collection_id: collectionId,
+        owner_hash: ownerHash,
+        source_type: sourceType,
+        source_id: sourceId,
+        source_label: sourceLabel,
+        sort_order: sortOrder,
+        created_at: now,
+        updated_at: now
+      })
+    },
+    201
+  );
+}
+
+async function updateProjectItemRoute(
+  request: Request,
+  db: D1Database,
+  ownerHash: string,
+  projectId: string,
+  itemId: string
+): Promise<Response> {
+  if (!CORE_ID_RE.test(projectId) || !CORE_ID_RE.test(itemId)) return fail(400, 'invalid_id');
+  const existing = await db
+    .prepare('SELECT * FROM exhibition_project_items WHERE id = ? AND exhibition_id = ?')
+    .bind(itemId, projectId)
+    .first<ProjectItemRow>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return fail(400, 'invalid_json');
+  }
+
+  let collectionId = existing.collection_id;
+  if (body.collectionId === null || body.collectionId === '') {
+    collectionId = null;
+  } else if (typeof body.collectionId === 'string') {
+    const cid = body.collectionId.trim();
+    if (!CORE_ID_RE.test(cid)) return fail(400, 'invalid_collection_id');
+    const col = await db
+      .prepare('SELECT id, owner_hash, exhibition_id FROM exhibition_project_collections WHERE id = ?')
+      .bind(cid)
+      .first<{ id: string; owner_hash: string; exhibition_id: string }>();
+    if (!col) return fail(404, 'collection_not_found');
+    if (col.owner_hash !== ownerHash || col.exhibition_id !== projectId) return fail(403, 'forbidden');
+    collectionId = cid;
+  }
+
+  const sortOrder =
+    typeof body.sortOrder === 'number' && Number.isFinite(body.sortOrder)
+      ? Math.max(0, Math.min(999, Math.trunc(body.sortOrder)))
+      : existing.sort_order;
+  const now = new Date().toISOString();
+
+  await db
+    .prepare('UPDATE exhibition_project_items SET collection_id = ?, sort_order = ?, updated_at = ? WHERE id = ? AND exhibition_id = ? AND owner_hash = ?')
+    .bind(collectionId, sortOrder, now, itemId, projectId, ownerHash)
+    .run();
+
+  return jsonResponse({
+    ok: true,
+    item: projectItemJson({ ...existing, collection_id: collectionId, sort_order: sortOrder, updated_at: now })
+  });
+}
+
+async function deleteProjectItemRoute(db: D1Database, ownerHash: string, projectId: string, itemId: string): Promise<Response> {
+  if (!CORE_ID_RE.test(projectId) || !CORE_ID_RE.test(itemId)) return fail(400, 'invalid_id');
+  const existing = await db
+    .prepare('SELECT id, owner_hash FROM exhibition_project_items WHERE id = ? AND exhibition_id = ?')
+    .bind(itemId, projectId)
+    .first<{ id: string; owner_hash: string }>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  await db
+    .prepare('DELETE FROM exhibition_project_items WHERE id = ? AND exhibition_id = ? AND owner_hash = ?')
+    .bind(itemId, projectId, ownerHash)
+    .run();
+  return jsonResponse({ ok: true, deleted: itemId, sourcePreserved: true });
 }
 
 const worker = {
