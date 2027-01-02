@@ -19,6 +19,8 @@ import {
   type CollectionId
 } from '../game/quotes';
 import * as journal from '../game/journal';
+import { DISCOVERY_ITEMS, EXPLORATION_STAMPS } from '../exploration/catalog';
+import { getExplorationSummary, loadExploration, subscribeExploration } from '../exploration/explorationStore';
 import type { DrawerManager, ManagedDrawer } from './drawerManager';
 
 export interface JournalDrawerCallbacks {
@@ -117,20 +119,23 @@ export class JournalDrawer implements ManagedDrawer {
     journal.subscribeJournal(() => {
       if (this.openState) this.render();
     });
+    subscribeExploration(() => {
+      if (this.openState) this.renderExploration();
+    });
   }
 
   private template(): string {
     return `
       <aside class="sheet journal" id="journal-drawer" aria-hidden="true" aria-label="My Study">
         <div class="sheet__head">
-          <span class="sheet__kicker">My Study<span class="sheet__dot"></span>문장 도감 · 여백 노트</span>
+          <span class="sheet__kicker">My Study<span class="sheet__dot"></span>문장 도감 · 여백 노트 · 탐험 기록</span>
           <button class="sheet__close" type="button" data-close aria-label="Close My Study">×</button>
         </div>
         <div class="journal__body" data-journal-body>
           <div class="journal__hero">
             <div class="journal__plate">PERSONAL READING RECORD</div>
             <h2 class="journal__title">My Study</h2>
-            <p class="journal__ko">나의 서재 — 모은 문장과 여백 노트</p>
+            <p class="journal__ko">나의 서재 — 모은 문장, 발견물, 탐험 일지</p>
           </div>
           <div class="journal__stats">
             <div class="jstat"><span class="jstat__num" data-stat-quotes>0</span><span class="jstat__label">Quotes <em>/ ${QUOTES.length}</em></span></div>
@@ -161,6 +166,19 @@ export class JournalDrawer implements ManagedDrawer {
             </div>
             <div class="journal__pills" role="group" aria-label="Filter collected quotes by collection" data-pills></div>
             <div class="journal__list" data-list></div>
+          </section>
+          <section class="journal__section exp-study" data-exp-section>
+            <div class="journal__section-head">
+              <h3>탐험 기록 &amp; 발견물 <span>Exploration Journal</span></h3>
+              <span class="journal__count" data-exp-count>0 / ${DISCOVERY_ITEMS.length}</span>
+            </div>
+            <div class="exp-study__stats" data-exp-stats></div>
+            <div class="exp-study__subhead">기념 도장 <span>Stamps</span></div>
+            <div class="exp-study__stamps" data-exp-stamps></div>
+            <div class="exp-study__subhead">DISCOVERIES <span>발견 컬렉션</span></div>
+            <div class="exp-study__grid" data-exp-discoveries></div>
+            <div class="exp-study__subhead">최근 탐험 기록 <span>Recent Log</span></div>
+            <ol class="exp-study__log" data-exp-log></ol>
           </section>
           <div class="journal__export">
             <div>
@@ -215,6 +233,66 @@ export class JournalDrawer implements ManagedDrawer {
     this.renderRecs();
     this.renderPills();
     this.renderList();
+    this.renderExploration();
+  }
+
+  private renderExploration(): void {
+    const state = loadExploration();
+    const exp = getExplorationSummary(state);
+    const countEl = this.element.querySelector<HTMLElement>('[data-exp-count]');
+    const statsEl = this.element.querySelector<HTMLElement>('[data-exp-stats]');
+    const stampsEl = this.element.querySelector<HTMLElement>('[data-exp-stamps]');
+    const gridEl = this.element.querySelector<HTMLElement>('[data-exp-discoveries]');
+    const logEl = this.element.querySelector<HTMLElement>('[data-exp-log]');
+    if (countEl) countEl.textContent = `${exp.discoveriesFound} / ${exp.discoveriesTotal}`;
+    if (statsEl) {
+      statsEl.innerHTML = `
+        <div class="exp-stat"><strong>${exp.discoveriesFound}</strong><span>발견물</span></div>
+        <div class="exp-stat"><strong>${exp.placesVisited}</strong><span>방문 장소</span></div>
+        <div class="exp-stat"><strong>${exp.questsCompleted}/${exp.questsTotal}</strong><span>완료 미션</span></div>
+        <div class="exp-stat"><strong>${exp.stampsEarned}/${exp.stampsTotal}</strong><span>기념 도장</span></div>
+      `;
+    }
+    if (stampsEl) {
+      stampsEl.innerHTML = EXPLORATION_STAMPS.map((st) => {
+        const earned = !!state.stamps[st.id];
+        return `<div class="exp-stamp ${earned ? 'is-earned' : ''}" title="${escapeHtml(st.subtitleKo)}">
+          <span class="exp-stamp__glyph">${escapeHtml(st.glyph)}</span>
+          <span class="exp-stamp__name">${escapeHtml(st.titleKo)}</span>
+        </div>`;
+      }).join('');
+    }
+    if (gridEl) {
+      gridEl.innerHTML = DISCOVERY_ITEMS.map((d) => {
+        const found = !!state.discoveries[d.id];
+        if (found) {
+          return `<article class="exp-card is-found">
+            <span class="exp-card__kind">${escapeHtml(d.kind)} · 발견됨</span>
+            <h4 class="exp-card__title">${escapeHtml(d.titleKo)}</h4>
+            <p class="exp-card__body">${escapeHtml(d.bodyKo)}</p>
+            <span class="exp-card__meta">${escapeHtml(d.source)}</span>
+          </article>`;
+        }
+        return `<article class="exp-card is-locked">
+          <span class="exp-card__kind">${escapeHtml(d.kind)} · 미발견</span>
+          <h4 class="exp-card__title">아직 발견하지 못한 기록</h4>
+          <p class="exp-card__hint">단서 · ${escapeHtml(d.locationHintKo)}</p>
+        </article>`;
+      }).join('');
+    }
+    if (logEl) {
+      if (state.journal.length === 0) {
+        logEl.innerHTML = '<li class="exp-log__empty">피바디 도서관을 거닐면 탐험 기록이 이곳에 쌓입니다.</li>';
+      } else {
+        logEl.innerHTML = state.journal
+          .slice(0, 12)
+          .map(
+            (e) =>
+              `<li class="exp-log__item"><span class="exp-log__label">${escapeHtml(e.label)}</span><time class="exp-log__time">${escapeHtml(fmtDate(e.occurredAt))}</time></li>`
+          )
+          .join('');
+      }
+    }
   }
 
   private filteredCollectionLabel(): string {

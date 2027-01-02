@@ -1456,6 +1456,25 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
     return fail(405, 'method_not_allowed');
   }
 
+  /* /api/exploration (GET/PUT owner-scoped) */
+  if (segments.length === 2 && segments[0] === 'api' && segments[1] === 'exploration') {
+    if (method === 'GET') return getExplorationRoute(db, owner.ownerHash);
+    if (method === 'PUT') return putExplorationRoute(request, db, owner.ownerHash);
+    return fail(405, 'method_not_allowed');
+  }
+
+  /* /api/exploration/discover (POST owner-scoped, duplicate-safe) */
+  if (segments.length === 3 && segments[0] === 'api' && segments[1] === 'exploration' && segments[2] === 'discover') {
+    if (method !== 'POST') return fail(405, 'method_not_allowed');
+    return postExplorationDiscoverRoute(request, db, owner.ownerHash);
+  }
+
+  /* /api/exploration/journal (POST owner-scoped) */
+  if (segments.length === 3 && segments[0] === 'api' && segments[1] === 'exploration' && segments[2] === 'journal') {
+    if (method !== 'POST') return fail(405, 'method_not_allowed');
+    return postExplorationJournalRoute(request, db, owner.ownerHash);
+  }
+
   /* /api/creations/:id */
   if (segments.length === 3 && segments[0] === 'api' && segments[1] === 'creations') {
     const id = decodeURIComponent(segments[2]);
@@ -1467,6 +1486,123 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
   }
 
   return fail(404, 'not_found');
+}
+
+/* ------------------------------------------------------------------ */
+/* Exploration & Discovery routes (PR #18)                             */
+/* ------------------------------------------------------------------ */
+
+const EXPLORATION_KINDS = new Set(['BOOK', 'QUOTE', 'BOOKMARK', 'NOTE', 'ARCHITECTURE']);
+const EXPLORATION_EVENT_TYPES = new Set(['visit', 'discover', 'quest', 'stamp', 'book', 'quote']);
+const EXPLORATION_ID_RE = /^[a-zA-Z0-9:_-]{1,64}$/;
+
+async function readExplorationJson<T>(request: Request): Promise<T | null> {
+  try {
+    return (await request.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function getExplorationRoute(db: D1Database, owner: string): Promise<Response> {
+  const row = await db
+    .prepare('SELECT state_json, updated_at FROM exploration_state WHERE owner_hash = ?')
+    .bind(owner)
+    .first<{ state_json: string; updated_at: string }>();
+  const discoveries = await db
+    .prepare(
+      'SELECT discovery_id, kind, discovered_at FROM exploration_discoveries WHERE owner_hash = ? ORDER BY discovered_at DESC'
+    )
+    .bind(owner)
+    .all<{ discovery_id: string; kind: string; discovered_at: string }>();
+  const journal = await db
+    .prepare(
+      'SELECT id, event_type, target_id, label, occurred_at FROM exploration_journal_entries WHERE owner_hash = ? ORDER BY occurred_at DESC LIMIT 80'
+    )
+    .bind(owner)
+    .all<{ id: string; event_type: string; target_id: string; label: string; occurred_at: string }>();
+
+  let parsedState: unknown = null;
+  if (row?.state_json) {
+    try {
+      parsedState = JSON.parse(row.state_json);
+    } catch {
+      parsedState = null;
+    }
+  }
+  return jsonResponse({
+    ok: true,
+    state: parsedState,
+    updatedAt: row?.updated_at ?? null,
+    discoveries: discoveries.results ?? [],
+    journal: journal.results ?? []
+  });
+}
+
+async function putExplorationRoute(request: Request, db: D1Database, owner: string): Promise<Response> {
+  const body = await readExplorationJson<{ state?: unknown }>(request);
+  if (!body || !body.state || typeof body.state !== 'object') {
+    return fail(400, 'invalid_state');
+  }
+  const serialized = JSON.stringify(body.state);
+  if (serialized.length > 64_000) {
+    return fail(413, 'state_too_large');
+  }
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      'INSERT INTO exploration_state (owner_hash, state_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(owner_hash) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at'
+    )
+    .bind(owner, serialized, now)
+    .run();
+  return jsonResponse({ ok: true, updatedAt: now });
+}
+
+async function postExplorationDiscoverRoute(request: Request, db: D1Database, owner: string): Promise<Response> {
+  const body = await readExplorationJson<{ discoveryId?: unknown; kind?: unknown; label?: unknown }>(request);
+  const discoveryId = typeof body?.discoveryId === 'string' ? body.discoveryId.trim() : '';
+  const kind = typeof body?.kind === 'string' ? body.kind.trim().toUpperCase() : '';
+  const label = typeof body?.label === 'string' ? body.label.trim().slice(0, 120) : discoveryId;
+  if (!EXPLORATION_ID_RE.test(discoveryId)) return fail(400, 'invalid_discovery_id');
+  if (!EXPLORATION_KINDS.has(kind)) return fail(400, 'invalid_kind');
+
+  const now = new Date().toISOString();
+  const res = await db
+    .prepare(
+      'INSERT OR IGNORE INTO exploration_discoveries (owner_hash, discovery_id, kind, discovered_at) VALUES (?, ?, ?, ?)'
+    )
+    .bind(owner, discoveryId, kind, now)
+    .run();
+  const created = (res.meta?.changes ?? 0) > 0;
+  if (created) {
+    const logId = `exp_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    await db
+      .prepare(
+        'INSERT INTO exploration_journal_entries (id, owner_hash, event_type, target_id, label, occurred_at) VALUES (?, ?, ?, ?, ?, ?)'
+      )
+      .bind(logId, owner, 'discover', discoveryId, `발견 · ${label}`, now)
+      .run();
+  }
+  return jsonResponse({ ok: true, created, discoveryId, discoveredAt: now });
+}
+
+async function postExplorationJournalRoute(request: Request, db: D1Database, owner: string): Promise<Response> {
+  const body = await readExplorationJson<{ eventType?: unknown; targetId?: unknown; label?: unknown }>(request);
+  const eventType = typeof body?.eventType === 'string' ? body.eventType.trim() : '';
+  const targetId = typeof body?.targetId === 'string' ? body.targetId.trim().slice(0, 64) : '';
+  const label = typeof body?.label === 'string' ? body.label.trim().slice(0, 160) : '';
+  if (!EXPLORATION_EVENT_TYPES.has(eventType)) return fail(400, 'invalid_event_type');
+  if (!targetId || !label) return fail(400, 'invalid_entry');
+
+  const now = new Date().toISOString();
+  const id = `exp_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+  await db
+    .prepare(
+      'INSERT INTO exploration_journal_entries (id, owner_hash, event_type, target_id, label, occurred_at) VALUES (?, ?, ?, ?, ?, ?)'
+    )
+    .bind(id, owner, eventType, targetId, label, now)
+    .run();
+  return jsonResponse({ ok: true, id, occurredAt: now });
 }
 
 const worker = {

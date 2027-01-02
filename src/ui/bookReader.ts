@@ -19,6 +19,7 @@ import {
   type CollectionId
 } from '../game/quotes';
 import * as journal from '../game/journal';
+import { recordActualReading, recordBookOpened, recordQuoteCollected } from '../exploration/explorationStore';
 import type { LibraryAudio } from '../game/audio';
 import type { DrawerManager, ManagedDrawer } from './drawerManager';
 
@@ -320,6 +321,7 @@ export class BookReader implements ManagedDrawer {
     const target = getAdjacentInCollection(this.currentQuote.id, direction);
     const index = getQuoteIndex(target.id);
     if (index < 0) return;
+    recordActualReading('페이지 넘겨 읽기');
     this.setPassage(index, true);
   }
 
@@ -350,6 +352,7 @@ export class BookReader implements ManagedDrawer {
   /** Record the open book in MY STUDY's "열어 본 책" list (additive journal field). */
   private markCurrentRead(): void {
     journal.markBookRead(this.currentQuote.id);
+    recordBookOpened(`${this.currentQuote.work} (${this.currentQuote.workKo})`);
   }
 
   private renderPassage(): void {
@@ -403,6 +406,8 @@ export class BookReader implements ManagedDrawer {
     this.applyJournalState();
     if (nowSaved) {
       this.el.noteStatus.textContent = 'Collected · 문장 도감에 담김';
+      recordActualReading('문장 수집하며 읽기');
+      recordQuoteCollected(`${q.author} — ${q.work}`);
     } else {
       this.el.noteStatus.textContent = 'Removed from My Study';
     }
@@ -415,6 +420,10 @@ export class BookReader implements ManagedDrawer {
     const text = this.el.noteInput.value.trim();
     if (text.length > 0 || journal.hasQuote(q.id)) {
       journal.setQuoteNote(q.id, text);
+      if (text.length > 0) {
+        recordActualReading('여백 노트 기록');
+        recordQuoteCollected(`${q.author} — ${q.work}`);
+      }
     }
     this.noteDirty = false;
     this.applyJournalState();

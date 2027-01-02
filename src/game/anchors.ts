@@ -8,8 +8,9 @@
  */
 import { SHELF_X } from '../scene/dimensions';
 import { TABLE_HALF, TABLE_X, type SeatSpot } from '../scene/furniture';
+import { DISCOVERY_ITEMS } from '../exploration/catalog';
 
-export type AnchorKind = 'seat' | 'bookshelf' | 'reading_spot' | 'window_view' | 'portal';
+export type AnchorKind = 'seat' | 'bookshelf' | 'reading_spot' | 'window_view' | 'portal' | 'discovery';
 
 export interface InteractableAnchor {
   id: string;
@@ -42,7 +43,8 @@ export const INTERACT_RADIUS: Record<AnchorKind, number> = {
   bookshelf: 1.65,
   reading_spot: 1.3,
   window_view: 2.0,
-  portal: 2.0
+  portal: 2.0,
+  discovery: 1.75
 };
 
 export function buildPeabodyAnchors(seats: SeatSpot[]): InteractableAnchor[] {
@@ -129,6 +131,19 @@ export function buildPeabodyAnchors(seats: SeatSpot[]): InteractableAnchor[] {
     label: 'Enter Portal · Atlas',
     labelKo: '포털 · 40곳 아틀라스',
     group: 'Far-end archway'
+  });
+
+  /* ---- exploration discovery items (PR #18) ---- */
+  DISCOVERY_ITEMS.forEach((d) => {
+    anchors.push({
+      id: d.id,
+      kind: 'discovery',
+      position: [d.x, d.y, d.z],
+      yaw: d.yaw,
+      label: `Inspect · ${d.titleKo}`,
+      labelKo: `발견 · ${d.titleKo}`,
+      group: d.kind
+    });
   });
 
   return anchors;
