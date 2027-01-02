@@ -78,7 +78,9 @@ export class OpeningCinematic {
   private body!: HTMLElement;
   private progress!: HTMLElement;
   private readonly keyHandler = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape' && this.playing) {
+    if (!this.playing) return;
+    event.stopImmediatePropagation();
+    if (event.key === 'Escape') {
       event.preventDefault();
       this.skip();
     }
@@ -188,6 +190,7 @@ export class OpeningCinematic {
     root.append(skip, caption, track);
     document.body.appendChild(root);
     this.root = root;
+    skip.focus({ preventScroll: true });
   }
 
   private finish(skipped: boolean): void {
