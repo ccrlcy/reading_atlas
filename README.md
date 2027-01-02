@@ -106,6 +106,7 @@ python3 scripts/capture.py            # → /workspace/browser/reading-atlas-pea
 
 ## 문서
 - [`docs/PLAN.md`](docs/PLAN.md) — 초기 컨셉, 시장 벤치마크, UX 루프, 로드맵
+- [`docs/GAME_STORYBOARD.md`](docs/GAME_STORYBOARD.md) — 전체 게임 스토리 구조, 20컷 오프닝 연출, 첫 방문 튜토리얼, 캐릭터 행동·UI·사운드 제작 명세
 - [`docs/GRAPHICS_AND_UI_SPEC.md`](docs/GRAPHICS_AND_UI_SPEC.md) — 2026 외부 사례 기반 3D 그래픽 파이프라인, 신규 UI 컬러 팔레트, Phase 0~3 스펙
 - [`CREDITS.md`](CREDITS.md) — 오픈소스·서체·레퍼런스 출처
 
