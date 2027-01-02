@@ -343,3 +343,20 @@
   - **PR #18**: `GET /api/exploration` 신규 토큰 A/B 각각 `200 {"ok":true,"state":null,"discoveries":[],"journal":[]}`, 무토큰 `401`, 잘못된 `kind`/`eventType`/`state` 요청 `400 invalid_kind`/`invalid_event_type`/`invalid_state`(쓰기 전 검증). **유효 쓰기 경로(`PUT /api/exploration`·`POST /discover`·`POST /journal`)는 라이브에서 실행하지 않았다** — 탐험 행은 삭제 API가 없고 배포용 토큰에 D1 권한이 없어 테스트 행을 지울 수 없기 때문(테스트 행 0 유지 목적). 라우트·인증·검증·`0004` 테이블 조회는 확인됨.
   - 스모크 결과 원문: `/workspace/tmp/ra18_smoke_results.json` (63/63 PASS) · 배포 로그 `/workspace/tmp/ra18_deploy.log`
 - **PR**: https://github.com/ccrlcy/reading_atlas/pull/18 (머지 `0d8366f`) · https://github.com/ccrlcy/reading_atlas/pull/19 (머지 `ea706ad`)
+
+
+---
+
+## 19. 게임 스토리보드 및 첫 방문 오프닝 연출 명세 (2027-01-02)
+
+전체 게임 경험과 첫 방문 연출을 별도 제작 문서로 구체화했다.
+
+- **문서**: [`docs/GAME_STORYBOARD.md`](GAME_STORYBOARD.md)
+- **게임 루프**: `EXPLORE → DISCOVER → READ → REFLECT → COLLECT → CREATE → CURATE`
+- **스토리 구조**: PROLOGUE + CHAPTER 1~5 (첫 방문 → 발견 → 생각 기록 → 개인 공간 → 공동체 → 지식 세계)
+- **오프닝**: 약 82초, 20컷. 카메라 구도/이동, 캐릭터·배경 동작, 화면 텍스트, 사운드, 전환 타이밍을 컷 단위로 정의.
+- **첫 방문 튜토리얼**: 이동 → 서가 탐색 → 책 열기 → 문장 저장 → MY STUDY 확인 → 자유 탐험.
+- **캐릭터 행동**: Idle/Walk/Sit/Read/Look Around/Wave/Nod 등 우선순위와 상태 전이를 명세. 현재 애니메이션 클립이 없는 상태와 정식 클립 구현을 명확히 구분.
+- **연출 원칙**: 오프닝 건너뛰기, 재방문 자동 생략, 사운드·모션 감소 설정 존중, 모바일 안전 영역, 기존 Three.js 씬 재사용.
+- **구현 상태**: 기획·문서화 완료. 컷씬·오디오·애니메이션 실제 구현은 별도 개발 작업이며 이 문서만으로 완료 처리하지 않는다.
+
