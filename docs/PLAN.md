@@ -378,3 +378,16 @@
 - 빌드/타입: `npx tsc --noEmit` · `tsc --noEmit -p tsconfig.worker.json` · `npm run build` 모두 오류 0 (Node v22.19.0).
 - 미검증/한계: SwiftShader 약 1fps로 실시간 82초 자연 재생·전환 보간의 프레임 관찰은 못 하고 `seek`로 전 컷 구도·상태 + 81.8초→종료 경로만 실측했다. 실기기 GPU·iOS Safari/Android Chrome 미검증. 렌더 루프 `dt` 0.05초 상한으로 20fps 미만 기기에서는 재생 시간이 늘어날 수 있다. 컷씬 전용 오디오·클립 애니메이션 미구현.
 - 상태: PR #24 (`fix/opening-cinematic-qa`, 커밋 `6d6975b`) 리뷰 대기. **머지·라이브 배포 안 함.**
+
+
+## 21. Exhibition Creation — 제품 명세 및 Phase 1 계획 (2027-01-02)
+
+- **상세 기획서**: [`docs/EXHIBITION_CREATION_SPEC.md`](EXHIBITION_CREATION_SPEC.md)
+- **확정 방향**: 공간 운영은 개인 도서관 내부 전시실 + 독립 전시관 모두 지원. 제작은 자유 제작. 관람 대상은 개인 기록 + 공개 전시.
+- **제품 구성**: Exhibition Builder / Exhibition Collection / Exhibition Viewer.
+- **콘텐츠**: BOOK / QUOTE / WRITING / JOURNAL / OBJECT. 원본 콘텐츠와 전시 배치 데이터를 분리하고 전시에서 제거해도 원본은 보존한다.
+- **공개 범위**: 기존 PRIVATE / VISITORS / PUBLIC 정책 유지. 전시 공개 권한과 원본 콘텐츠 권한을 서버에서 각각 검증한다.
+- **Phase 1**: 기존 D1/API/Personal Exhibition 구조 조사 → 전시 CRUD → 두 공간 유형의 공통 모델 → 사용자 정의 컬렉션 CRUD·정렬 → 원본 콘텐츠 연결 → 소유권·프라이버시·원본 보존 테스트.
+- **Phase 1 제외**: 전체 3D 자유 배치 편집기, 건축 편집, Undo/Redo, 큐레이터 동선, 방문자 반응, 라이브 배포.
+- **후속 단계**: Phase 2 3D Builder → Phase 3 Curatorial System → Phase 4 Viewer → Phase 5 Venue Expansion.
+- **작업 상태**: 제품 명세 및 개발 계획 확정. Phase 1 코드는 아직 구현 전이며, 별도 `feature/exhibition-core` 브랜치에서 개발한다.
