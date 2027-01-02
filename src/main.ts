@@ -847,7 +847,7 @@ openingCinematic = new OpeningCinematic(peabody, {
   },
   onCut: (index) => {
     // Show the actual in-game reading and study drawers during their storyboard beats.
-    if (index === 11) bookReader.openAt(0);
+    if (index === 11) bookReader.openPreviewAt(0);
     if (index === 14) {
       drawers.close();
       drawers.open('study');
