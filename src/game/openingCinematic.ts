@@ -77,6 +77,7 @@ export class OpeningCinematic {
   private title!: HTMLElement;
   private body!: HTMLElement;
   private progress!: HTMLElement;
+  private skipButton!: HTMLButtonElement;
   private readonly keyHandler = (event: KeyboardEvent): void => {
     if (!this.playing) return;
     event.stopImmediatePropagation();
@@ -180,6 +181,7 @@ export class OpeningCinematic {
     root.setAttribute('aria-modal', 'true');
     root.setAttribute('aria-label', 'Reading Atlas opening introduction');
     const skip = element('button', 'opening-cinematic__skip', '건너뛰기 · Skip Intro');
+    this.skipButton = skip;
     skip.type = 'button';
     skip.addEventListener('click', () => this.skip());
     const caption = element('div', 'opening-cinematic__caption');
@@ -193,7 +195,6 @@ export class OpeningCinematic {
     root.append(skip, caption, track);
     document.body.appendChild(root);
     this.root = root;
-    skip.focus({ preventScroll: true });
     skip.focus({ preventScroll: true });
   }
 
