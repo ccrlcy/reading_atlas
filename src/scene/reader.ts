@@ -89,6 +89,18 @@ export function setReaderAvatar(avatar: ReaderAvatar): ReaderAvatar {
  */
 export const READER_PLACEMENT = { x: -2.67, y: 0, z: 2.62, yaw: -0.34 } as const;
 
+/** Locate the Mixamo Head bone (GLTFLoader sanitises `mixamorig:Head` → `mixamorigHead`). */
+function findHeadBone(root: THREE.Object3D): THREE.Bone | null {
+  let found: THREE.Bone | null = null;
+  root.traverse((obj) => {
+    const bone = obj as THREE.Bone;
+    if (!bone.isBone) return;
+    const nm = bone.name || '';
+    if (nm.endsWith('Head') && !nm.includes('HeadTop')) found = bone;
+  });
+  return found;
+}
+
 /** The accepted Tripo export follows glTF's convention: the figure faces +Z. */
 const MODEL_FORWARD_CORRECTION = 0;
 
@@ -115,6 +127,21 @@ const ENV_INTENSITY: Record<ThemeMode, number> = { day: 0.55, dusk: 1.35 };
  * stay live so future clips drive them without re-rigging).
  */
 export type ReaderPoseState = 'idle' | 'walk' | 'sit' | 'read' | 'wave' | 'nod';
+
+/**
+ * Subtle procedural look cues (radians) for scripted scenes such as the opening
+ * cinematic. Applied on top of the rest pose through the rigged Head bone and a
+ * small whole-body turn — no animation clip required. Ignored while an
+ * AnimationMixer clip is driving the rig.
+ */
+export interface ReaderLookCue {
+  /** Head yaw around the character's up axis (+ turns toward the character's local +X). */
+  yaw?: number;
+  /** Head pitch around the character's side axis (+ looks down, − looks up). */
+  pitch?: number;
+  /** Subtle whole-body turn around the up axis. */
+  bodyYaw?: number;
+}
 const STATE_CLIP_NAMES: Record<ReaderPoseState, string[]> = {
   idle: ['Idle_Stand', 'Idle'],
   walk: ['Walk', 'Hold_Book_Walk'],
@@ -213,6 +240,19 @@ export class ReaderCharacter {
   private animMixer: THREE.AnimationMixer | null = null;
   private animActions = new Map<string, THREE.AnimationAction>();
   private currentAction: THREE.AnimationAction | null = null;
+
+  /* ---- procedural look cue (opening cinematic / scripted shots) ---- */
+  private headBone: THREE.Bone | null = null;
+  private readonly headRest = new THREE.Quaternion();
+  private lookCueTarget: ReaderLookCue = {};
+  private cueYaw = 0;
+  private cuePitch = 0;
+  private cueBodyYaw = 0;
+  private readonly tmpGroupQ = new THREE.Quaternion();
+  private readonly tmpParentQ = new THREE.Quaternion();
+  private readonly tmpAxis = new THREE.Vector3();
+  private readonly tmpDeltaA = new THREE.Quaternion();
+  private readonly tmpDeltaB = new THREE.Quaternion();
   private metrics: ReaderMetrics = {
     loaded: false,
     error: null,
@@ -326,6 +366,11 @@ export class ReaderCharacter {
       this.breath.add(prepared.model);
       this.model = prepared.model;
       this.modelHeight = READER_HEIGHTS[avatar];
+
+      // Locate the rigged Head bone for subtle procedural look cues.
+      const headBone = findHeadBone(prepared.model);
+      this.headBone = headBone;
+      this.headRest.copy(headBone ? headBone.quaternion : new THREE.Quaternion());
 
       // Measure the placed, resting character in world space.
       this.group.updateMatrixWorld(true);
@@ -505,6 +550,10 @@ export class ReaderCharacter {
     walkBlend: number;
     seatBlend: number;
     state: ReaderPoseState;
+    cueYaw: number;
+    cuePitch: number;
+    cueBodyYaw: number;
+    headCue: boolean;
   } {
     return {
       breathScaleY: Number(this.breath.scale.y.toFixed(6)),
@@ -513,7 +562,11 @@ export class ReaderCharacter {
       yaw: Number(this.group.rotation.y.toFixed(6)),
       walkBlend: Number(this.walkBlend.toFixed(3)),
       seatBlend: Number(this.seatBlend.toFixed(3)),
-      state: this.poseState
+      state: this.poseState,
+      cueYaw: Number(this.cueYaw.toFixed(4)),
+      cuePitch: Number(this.cuePitch.toFixed(4)),
+      cueBodyYaw: Number(this.cueBodyYaw.toFixed(4)),
+      headCue: this.headBone !== null
     };
   }
 
@@ -556,8 +609,24 @@ export class ReaderCharacter {
     this.refreshPoseState();
   }
 
+  /**
+   * Set (or clear) a subtle procedural look cue for scripted scenes. `instant`
+   * snaps the cue instead of easing toward it.
+   */
+  setLookCue(cue: ReaderLookCue | null, instant = false): void {
+    this.lookCueTarget = cue ? { ...cue } : {};
+    if (instant) {
+      this.cueYaw = this.lookCueTarget.yaw ?? 0;
+      this.cuePitch = this.lookCueTarget.pitch ?? 0;
+      this.cueBodyYaw = this.lookCueTarget.bodyYaw ?? 0;
+      // Clearing the cue immediately restores the rest head pose.
+      if (!cue && this.headBone && !this.animMixer) this.headBone.quaternion.copy(this.headRest);
+    }
+  }
+
   /** Optional AnimationMixer bridge for the rigged GLB (docs/CHARACTER_SPEC.md). */
   attachAnimationMixer(mixer: THREE.AnimationMixer, clips: THREE.AnimationClip[]): void {
+    if (this.headBone) this.headBone.quaternion.copy(this.headRest);
     this.animMixer = mixer;
     this.animActions.clear();
     for (const clip of clips) this.animActions.set(clip.name, mixer.clipAction(clip));
@@ -629,9 +698,37 @@ export class ReaderCharacter {
       idleSwayX * (1 - this.walkBlend) + 0.056 * this.walkBlend + 0.05 * this.seatBlend * (1 - this.walkBlend);
     this.sway.rotation.z = idleSwayZ * (1 - this.walkBlend) + stride * 0.034 * this.walkBlend + 0.018 * this.seatBlend;
 
+    // Scripted look cue eases toward its target (then back to neutral when cleared).
+    const cueBlend = 1 - Math.exp(-5 * dt);
+    this.cueYaw += ((this.lookCueTarget.yaw ?? 0) - this.cueYaw) * cueBlend;
+    this.cuePitch += ((this.lookCueTarget.pitch ?? 0) - this.cuePitch) * cueBlend;
+    this.cueBodyYaw += ((this.lookCueTarget.bodyYaw ?? 0) - this.cueBodyYaw) * cueBlend;
+
     // Facing: explore owns yaw while walking; otherwise the idle glance drifts around the base yaw.
     const gaze = GAZE_AMPLITUDE * (1 - this.walkBlend);
-    this.group.rotation.y = (this.externalFacing ? this.facingYaw : this.baseYaw) + gaze * Math.sin((Math.PI * 2 * elapsed) / GAZE_PERIOD_S);
+    this.group.rotation.y =
+      (this.externalFacing ? this.facingYaw : this.baseYaw) +
+      gaze * Math.sin((Math.PI * 2 * elapsed) / GAZE_PERIOD_S) +
+      this.cueBodyYaw;
+
+    // Procedural head cue on the rigged Head bone. Skipped whenever an
+    // AnimationMixer is attached so future clips keep full ownership of the rig.
+    if (this.headBone && !this.animMixer) {
+      const head = this.headBone;
+      const parent = head.parent;
+      head.quaternion.copy(this.headRest);
+      if (parent && (Math.abs(this.cueYaw) > 1e-4 || Math.abs(this.cuePitch) > 1e-4)) {
+        this.group.getWorldQuaternion(this.tmpGroupQ);
+        parent.getWorldQuaternion(this.tmpParentQ).invert();
+        // Yaw: character-local +Y carried into the parent's frame.
+        this.tmpAxis.set(0, 1, 0).applyQuaternion(this.tmpGroupQ).applyQuaternion(this.tmpParentQ);
+        this.tmpDeltaA.setFromAxisAngle(this.tmpAxis, this.cueYaw);
+        // Pitch: character-local +X carried into the parent's frame (+ = look down).
+        this.tmpAxis.set(1, 0, 0).applyQuaternion(this.tmpGroupQ).applyQuaternion(this.tmpParentQ);
+        this.tmpDeltaB.setFromAxisAngle(this.tmpAxis, this.cuePitch);
+        head.quaternion.premultiply(this.tmpDeltaB).premultiply(this.tmpDeltaA);
+      }
+    }
 
     // Seated approximation for the static mesh: sink the figure so the hips meet the 0.45 m seat.
     const sink = (SEAT_SINK_M - (this.seatHeight - 0.45)) * (this.modelHeight / READER_HEIGHT);

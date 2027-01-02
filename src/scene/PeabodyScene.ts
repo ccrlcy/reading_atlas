@@ -368,7 +368,8 @@ export class PeabodyScene {
       canvasWidth: this.renderer.domElement.width,
       canvasHeight: this.renderer.domElement.height,
       cameraPosition: this.camera.position.toArray().map((v) => Number(v.toFixed(2))).join(','),
-      cameraTarget: this.cameraRig.controls.target.toArray().map((v) => Number(v.toFixed(2))).join(',')
+      cameraTarget: this.cameraRig.controls.target.toArray().map((v) => Number(v.toFixed(2))).join(','),
+      cameraFov: Number(this.camera.fov.toFixed(1))
     };
   }
 

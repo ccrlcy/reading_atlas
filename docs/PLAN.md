@@ -1,6 +1,6 @@
 # Reading Atlas — 세계 도서관 · 철학 광장 마스터 기획서
 
-> 최종 업데이트: **2027-01-02** (`main` 기준 `ea706ad` · **PR #13 머지 `0d4a663` · D1 `0002_creator_studio.sql` 적용** · **PR #14 머지 `49397d3` · 라이브 Worker `e6d7d64c`** · **PR #15 머지 `b013162` · D1 `0003_personal_exhibitions.sql` 적용 · 라이브 Worker `39ee003c`** · **PR #16 머지 `63c9bff` · 라이브 배포 (피바디 그랜드 아트리움 12.8m 폭 확장 — 최초 Worker `3d011fb4`)** · **PR #17 머지 `3ef0284` · 라이브 배포 (모바일 분리형 카메라 · 플로팅 조이스틱 — PR #16 합본 Worker `1dc67bf0`)** · **PR #18·#19 머지 `ea706ad` · 라이브 Worker `180c7456`**)  
+> 최종 업데이트: **2027-01-02** (`main` 기준 **`712fad1` — PR #21 `671d5ad` · PR #22 `41ba384` · PR #23 `712fad1` 머지** · QA 브랜치 `fix/opening-cinematic-qa` 검증 반영, 미머지 · **PR #13 머지 `0d4a663` · D1 `0002_creator_studio.sql` 적용** · **PR #14 머지 `49397d3` · 라이브 Worker `e6d7d64c`** · **PR #15 머지 `b013162` · D1 `0003_personal_exhibitions.sql` 적용 · 라이브 Worker `39ee003c`** · **PR #16 머지 `63c9bff` · 라이브 배포 (피바디 그랜드 아트리움 12.8m 폭 확장 — 최초 Worker `3d011fb4`)** · **PR #17 머지 `3ef0284` · 라이브 배포 (모바일 분리형 카메라 · 플로팅 조이스틱 — PR #16 합본 Worker `1dc67bf0`)** · **PR #18·#19 머지 `ea706ad` · 라이브 Worker `180c7456`**)  
 > 저장소: **`ccrlcy/reading_atlas`** (공개 · **완전 독립 프로젝트** — 타 프로젝트와 코드·색상·에셋 일절 비공유)
 
 ---
@@ -33,6 +33,7 @@
 | **모바일 카메라·조이스틱 편안함 (PR #17)** | `ExploreController` 카메라를 보행에서 완전 분리(캐러셀 자동 회전 제거 · 수동 드래그 `camYaw`/`camPitch` · 피치 클램프 `[0.18, 0.72]` · 지수 감쇠 · `dist 4.4`/착석 `3.3` · `side 0` · `fov 58`) · `VirtualJoystick` **플로팅 따라오는 앵커**(`MAX_TRAVEL 50px` · 데드존 `0.12` · 왼쪽 아래 존 · 독립 `pointerId` 멀티터치 안전 · 해제/블러/HUD dispose 리셋) · 개인 서재·공동 건물도 동일한 `4.4m`/`0.30` 피치·저감도 드래그·부드러운 감쇠, 방 에디터 `OrbitControls rotateSpeed 0.45` · 전시물 탭(≤8px) vs 드래그 유지 · `tsc`+`vite build` 0 errors · Playwright 데스크톱 51/51 + 모바일 42/42 PASS · **PR #16 영역(`CAMERA_PRESETS`·`dimensions.ts`·`furniture.ts`·`MOVEMENT_BOUNDS`·`READER_PLACEMENT`) 미수정 — 충돌 없는 병합** | **완료 · 라이브 배포** | PR #17 (`3ef0284` · Worker `1dc67bf0`) |
 | **Exploration & Discovery (PR #18)** | 피바디 확장 아트리움 위에 EXPLORE → DISCOVER → INTERACT → READ → REFLECT → COLLECT 탐험 루프 — 첫 방문 퀘스트 6종·실제 독서 판정·발견 기록·탐험 저널, D1 `0004_exploration_discovery.sql`(`exploration_state`·`exploration_discoveries`·`exploration_journal_entries`) + `/api/exploration` GET/PUT·`/discover`·`/journal` | **완료 · 라이브 배포** | PR #18 (`0d8366f` · Worker `180c7456`) |
 | **Personal Exhibition System (PR #19)** | PR #15 전시 기반 위에 5종 3D 전시 형태(`bookshelf`·`frame`·`writing_frame`·`lectern`·`display_table`)·6개 컬렉션 태그·3단계 공개 범위(`private`/`visitors`/`public`)·이동/회전 오프셋·소유자 전용 메타데이터 API(`PUT /api/exhibitions/:id/transform`), D1 `0005_personal_exhibition_system.sql`(`exhibition_metadata`·`exhibition_collections`) | **완료 · 라이브 배포** | PR #19 (`ea706ad` · Worker `180c7456`) |
+| **Opening Cinematic · 게임 스토리보드 (PR #22·#23)** | `docs/GAME_STORYBOARD.md` 20컷 스토리보드 + 첫 방문 20컷/82초 실시간 카메라 오프닝(Book Reader 미리보기·MY STUDY 실제 UI, Skip/Esc, 재방문·공유 링크 생략, reduced-motion). QA·연출·레이아웃 보완은 `fix/opening-cinematic-qa` 브랜치(미머지·미배포): 컷 10개 재구도, Head 본 절차 look cue, 드로어·캡션 레이아웃 수정, `?share=` 별칭 | **머지(`712fad1`) · QA PR 대기(미배포)** | PR #22(`41ba384`) · #23(`712fad1`) |
 
 ---
 
@@ -362,10 +363,18 @@
 
 
 
-## 20. Opening Cinematic 구현 (2027-01-02)
+## 20. Opening Cinematic 구현·QA (2027-01-02)
 
-- 코드: `src/game/openingCinematic.ts`, `src/game/openingCinematic.css`, `src/scene/cameraRig.ts`, `src/ui/bookReader.ts`, `src/main.ts`.
-- 20컷 / 약 82초 실시간 카메라 시퀀스. 기존 Peabody 3D 씬·캐릭터를 재사용한다.
-- 첫 방문 자동 재생, 완료 상태 저장, Skip/Escape, 모바일 레이아웃, 모션 감소 설정을 지원한다.
-- Book Reader 미리보기와 MY STUDY를 실제 UI로 열어 보여준다. 미리보기는 읽음 기록을 남기지 않고, 콘텐츠 저장은 플레이어가 직접 수행한다.
-- 현재 상태: 구현 브랜치에서 코드 작성 완료. 빌드 및 실제 기기 브라우저 검증 전이며, 라이브 배포 완료로 간주하지 않는다.
+- 코드: `src/game/openingCinematic.ts`, `src/game/openingCinematic.css`, `src/scene/cameraRig.ts`, `src/scene/reader.ts`, `src/scene/PeabodyScene.ts`(stats `cameraFov`), `src/ui/bookReader.ts`, `src/main.ts`.
+- 구현 이력: PR #22(스토리보드 문서)·PR #23(`feature/opening-cinematic`, 머지 `712fad1`)로 20컷/82초 실시간 카메라 시퀀스가 `main`에 들어왔다. 이후 QA·보완 브랜치 **`fix/opening-cinematic-qa`**에서 실제 브라우저 검증과 연출·레이아웃 보완을 수행했다 (**PR 대기, 머지·라이브 배포 안 함** — 라이브는 `712fad1` 기준 그대로).
+- 타임라인: **20컷 / 82초**(4초×18 + 5초×2: 컷 12·19) 유지. 컷 전환 1.05초 ease-in-out 보간, 컷 18은 4초간 약 19° 오비트 드리프트 후 클로즈업 안착.
+- 카메라 보완: 컷 01 하이 와이드(천창), 05 캐릭터 미디엄, 07 POV 클리핑 제거, 08 오버숄더, 09 책상 디테일, 10 우측 서가 숏, 12~15 캐릭터를 왼쪽 1/3로 재구도, 16 대각 하이 와이드, 18 오비트+클로즈업, 19 오버숄더 와이드, 20 게임 기본 카메라 매치 컷. 컷별 상세 표는 `docs/GAME_STORYBOARD.md` §14.2.
+- 캐릭터: 기존 절차 호흡·sway·시선에 더해 `ReaderCharacter.setLookCue()` — `mixamorigHead` 본 회전 + 미세 `bodyYaw`로 컷 05·06·08·11~15·18의 고개 들기/숙이기/카메라 응시를 구현. 두 GLB는 `animations: []`라 Walk/Read/PickUp/Save 클립과 컷 08·19의 실제 걸음은 **미구현**이며, AnimationMixer에 클립이 붙으면 cue는 자동 비활성화된다.
+- UI/레이아웃: 컷씬 동안 크롬·퀘스트 HUD·토스트·show-ui 숨김. 드로어(Book Reader 컷 12~14, MY STUDY 컷 15)와 캡션 충돌 해소 — 데스크톱(≥900px)은 캡션을 좌측 자유 영역으로, <900px는 시트를 캡션 밴드 위에서 종료하고 시트 헤더 우측 패딩으로 Skip 버튼과 분리, 컷씬 중 시트 닫기(×) 버튼 숨김. 모바일 가로 오버플로 0.
+- 공유 링크: `?room=<slug>`에 더해 `?share=<slug>`도 별칭으로 인식해 공유 장면 진입 시 오프닝을 자동 생략.
+- 검증 API: `window.__readingAtlas.openingCinematic.{play,skip,seek,state}`(`state()`에 `elapsed/totalDuration/cuts` 추가), `stats()`에 `cameraFov` 추가, `readerInfo().pose`에 cue 값 추가.
+- 데이터 보호: 미리보기(`openPreviewAt`)는 `readBookIds`·문장·노트·독서시간을 남기지 않고, 오프닝은 퀘스트·발견·스탬프를 기록하지 않는다. Skip/Esc/자연 종료 후 카메라(FOV 포함)·캐릭터 위치/회전/look cue·열린 드로어·입력 복구 확인.
+- Playwright 실브라우저 검증(SwiftShader, 로컬 `vite build` dist): 데스크톱 1280×720 · 모바일 390×844 터치 — 전 20컷 카메라/자막/레이아웃 **81/81 + 81/81 PASS**, 첫 방문 자동 재생, Skip 버튼, Esc(컷 15 MY STUDY 열림), 자연 종료(81.8초→종료 경로), 재방문, `?share=`/`?room=`, reduced-motion, 데이터 보호, 콘솔/페이지 오류 0, 회귀(WALK 이동, Book Reader, MY STUDY, ATLAS·40). 상세·한계: `docs/GAME_STORYBOARD.md` §14.4.
+- 빌드/타입: `npx tsc --noEmit` · `tsc --noEmit -p tsconfig.worker.json` · `npm run build` 모두 오류 0 (Node v22.19.0).
+- 미검증/한계: SwiftShader 약 1fps로 실시간 82초 자연 재생·전환 보간의 프레임 관찰은 못 하고 `seek`로 전 컷 구도·상태 + 81.8초→종료 경로만 실측했다. 실기기 GPU·iOS Safari/Android Chrome 미검증. 렌더 루프 `dt` 0.05초 상한으로 20fps 미만 기기에서는 재생 시간이 늘어날 수 있다. 컷씬 전용 오디오·클립 애니메이션 미구현.
+- 상태: `fix/opening-cinematic-qa` 브랜치 커밋·PR 대기. **머지·라이브 배포 안 함.**
