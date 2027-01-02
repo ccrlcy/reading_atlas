@@ -79,14 +79,14 @@ export class LightingRig {
       return l;
     });
 
-    // warm practical lights — kept to three, close to the central reading tables
+    // warm practical lights — kept to three, aligned with the widened reading table rows
     const lampPositions: [number, number, number][] = [
-      [-1.55, 1.45, 2.2],
-      [1.55, 1.45, -2.2],
+      [-3.6, 1.45, 2.2],
+      [3.6, 1.45, -2.2],
       [0.0, 1.45, -6.4]
     ];
     const warmLights = lampPositions.map(([x, y, z]) => {
-      const l = new THREE.PointLight(0xffab5e, 4.5, 8.5, 2);
+      const l = new THREE.PointLight(0xffab5e, 4.5, 10.5, 2);
       l.position.set(x, y, z);
       scene.add(l);
       return l;

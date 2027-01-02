@@ -19,11 +19,11 @@ export function createGodrays(): GodrayResult {
 
   const shaftZs = [-7.4, -3.7, 0, 3.7, 7.4];
   const shafts: { z: number; w: number; opacity: number }[] = [
-    { z: shaftZs[0], w: 1.55, opacity: 0.92 },
-    { z: shaftZs[1], w: 1.75, opacity: 1.0 },
-    { z: shaftZs[2], w: 1.8, opacity: 1.0 },
-    { z: shaftZs[3], w: 1.7, opacity: 0.95 },
-    { z: shaftZs[4], w: 1.45, opacity: 0.78 }
+    { z: shaftZs[0], w: 2.15, opacity: 0.92 },
+    { z: shaftZs[1], w: 2.4, opacity: 1.0 },
+    { z: shaftZs[2], w: 2.45, opacity: 1.0 },
+    { z: shaftZs[3], w: 2.35, opacity: 0.95 },
+    { z: shaftZs[4], w: 2.0, opacity: 0.78 }
   ];
 
   const geos: THREE.BufferGeometry[] = [];
@@ -126,7 +126,7 @@ export function createDustMotes(count = 700): DustResult {
   const seeds = new Float32Array(count);
   const sizes = new Float32Array(count);
   for (let i = 0; i < count; i++) {
-    positions[i * 3] = (rng() - 0.5) * 6.9;
+    positions[i * 3] = (rng() - 0.5) * 11.8;
     positions[i * 3 + 1] = 0.4 + rng() * 17.6;
     positions[i * 3 + 2] = (rng() - 0.5) * 20.5;
     seeds[i] = rng();

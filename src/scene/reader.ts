@@ -87,7 +87,7 @@ export function setReaderAvatar(avatar: ReaderAvatar): ReaderAvatar {
  * `yaw` compass convention: 0 = facing the entrance (+Z), negative = turned
  * toward the left-hand table (−X).
  */
-export const READER_PLACEMENT = { x: -0.62, y: 0, z: 2.62, yaw: -0.34 } as const;
+export const READER_PLACEMENT = { x: -2.67, y: 0, z: 2.62, yaw: -0.34 } as const;
 
 /** The accepted Tripo export follows glTF's convention: the figure faces +Z. */
 const MODEL_FORWARD_CORRECTION = 0;

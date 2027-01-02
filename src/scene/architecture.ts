@@ -78,6 +78,43 @@ export function buildArchitecture(mats: MaterialSet): ArchitectureResult {
   ];
   group.add(makeInstanced(UNIT_BOX, mats.brass, inlayMats, { receiveShadow: true }));
 
+  // restrained emerald & brass plaza runner — flush with marble floor, zero obstruction
+  const runnerW = 2.6;
+  const runnerL = 6.2;
+  const runnerMat = new THREE.MeshStandardMaterial({
+    color: 0x16382b,
+    roughness: 0.92,
+    metalness: 0.04,
+    envMapIntensity: 0.18
+  });
+  const runnerGeo = new THREE.PlaneGeometry(runnerW, runnerL);
+  runnerGeo.rotateX(-Math.PI / 2);
+  const runnerMesh = new THREE.Mesh(runnerGeo, runnerMat);
+  runnerMesh.position.y = 0.0028;
+  runnerMesh.receiveShadow = true;
+  runnerMesh.name = 'central-plaza-runner';
+  group.add(runnerMesh);
+  receiveShadowMeshes.push(runnerMesh);
+
+  // thin brass border framing the central emerald runner + inner hairline
+  const runnerBorder = (w: number, l: number, t: number, y: number): THREE.Matrix4[] => [
+    mat4(0, y, l / 2, w + t, 0.004, t),
+    mat4(0, y, -l / 2, w + t, 0.004, t),
+    mat4(w / 2, y, 0, t, 0.004, l + t),
+    mat4(-w / 2, y, 0, t, 0.004, l + t)
+  ];
+  group.add(
+    makeInstanced(
+      UNIT_BOX,
+      mats.brass,
+      [
+        ...runnerBorder(runnerW + 0.04, runnerL + 0.04, 0.045, 0.0032),
+        ...runnerBorder(runnerW - 0.36, runnerL - 0.36, 0.02, 0.0036)
+      ],
+      { receiveShadow: true }
+    )
+  );
+
   /* ================================================================ */
   /* BALCONY SLABS, CORNICES & BRASS TRIM                              */
   /* ================================================================ */
@@ -216,17 +253,18 @@ export function buildArchitecture(mats: MaterialSet): ArchitectureResult {
         railCapMats.push(mat4(x, yF + RAIL_H + 0.025, zc, 0.09, 0.05, w + 0.1));
       }
     }
-    // short ends — centre bay (long motif) + two side bays (short motif)
+    // short ends — centre bay (long motif) + two side bays (short motif), derived from DIM
+    const endInner = DIM.endColsX[1];
+    const sideBayW = DIM.halfW - endInner;
     for (const side of [-1, 1]) {
       const z = side * DIM.halfL;
       const rotY = side > 0 ? Math.PI : 0;
-      // centre bay occupies x from -1.9 to 1.9
-      const cw = 3.8 - 0.5;
+      const cw = endInner * 2 - 0.5;
       railLongMats.push(mat4(0, yF, z, cw, RAIL_H, 1, 0, rotY, 0));
       railCapMats.push(mat4(0, yF + RAIL_H + 0.025, z, cw + 0.1, 0.05, 0.09));
       for (const sx of [-1, 1]) {
-        const xc = sx * 2.85;
-        const sw = 1.9 - 0.5;
+        const xc = sx * ((endInner + DIM.halfW) / 2);
+        const sw = sideBayW - 0.5;
         railShortMats.push(mat4(xc, yF, z, sw, RAIL_H, 1, 0, rotY, 0));
         railCapMats.push(mat4(xc, yF + RAIL_H + 0.025, z, sw + 0.1, 0.05, 0.09));
       }
@@ -264,9 +302,9 @@ export function buildArchitecture(mats: MaterialSet): ArchitectureResult {
   }
   // short ends
   const endBays: [number, number][] = [
-    [-3.8, -1.9],
-    [-1.9, 1.9],
-    [1.9, 3.8]
+    [-DIM.halfW, DIM.endColsX[0]],
+    [DIM.endColsX[0], DIM.endColsX[1]],
+    [DIM.endColsX[1], DIM.halfW]
   ];
   for (const [x0, x1] of endBays) {
     for (const side of [-1, 1]) {

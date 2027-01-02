@@ -15,8 +15,8 @@ type Wall = {
 const WALLS: Wall[] = [
   { kind: 'long', side: 1, runMin: -SHELF_Z, runMax: SHELF_Z, comps: 23 },
   { kind: 'long', side: -1, runMin: -SHELF_Z, runMax: SHELF_Z, comps: 23 },
-  { kind: 'end', side: 1, runMin: -SHELF_X, runMax: SHELF_X, comps: 10 },
-  { kind: 'end', side: -1, runMin: -SHELF_X, runMax: SHELF_X, comps: 10 }
+  { kind: 'end', side: 1, runMin: -SHELF_X, runMax: SHELF_X, comps: 14 },
+  { kind: 'end', side: -1, runMin: -SHELF_X, runMax: SHELF_X, comps: 14 }
 ];
 
 function shelfUnitHeight(tier: number): number {
