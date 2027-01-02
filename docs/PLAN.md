@@ -1,6 +1,6 @@
 # Reading Atlas — 세계 도서관 · 철학 광장 마스터 기획서
 
-> 최종 업데이트: **2027-01-02** (`main` 기준 `3ef0284` · **PR #13 머지 `0d4a663` · D1 `0002_creator_studio.sql` 적용** · **PR #14 머지 `49397d3` · 라이브 Worker `e6d7d64c`** · **PR #15 머지 `b013162` · D1 `0003_personal_exhibitions.sql` 적용 · 라이브 Worker `39ee003c`** · **PR #16 머지 `63c9bff` · 라이브 배포 (피바디 그랜드 아트리움 12.8m 폭 확장 — 최초 Worker `3d011fb4`)** · **PR #17 머지 `3ef0284` · 라이브 배포 (모바일 분리형 카메라 · 플로팅 조이스틱 — PR #16 합본 Worker `1dc67bf0`)**)  
+> 최종 업데이트: **2027-01-02** (`main` 기준 `ea706ad` · **PR #13 머지 `0d4a663` · D1 `0002_creator_studio.sql` 적용** · **PR #14 머지 `49397d3` · 라이브 Worker `e6d7d64c`** · **PR #15 머지 `b013162` · D1 `0003_personal_exhibitions.sql` 적용 · 라이브 Worker `39ee003c`** · **PR #16 머지 `63c9bff` · 라이브 배포 (피바디 그랜드 아트리움 12.8m 폭 확장 — 최초 Worker `3d011fb4`)** · **PR #17 머지 `3ef0284` · 라이브 배포 (모바일 분리형 카메라 · 플로팅 조이스틱 — PR #16 합본 Worker `1dc67bf0`)** · **PR #18·#19 머지 `ea706ad` · 라이브 Worker `180c7456`**)  
 > 저장소: **`ccrlcy/reading_atlas`** (공개 · **완전 독립 프로젝트** — 타 프로젝트와 코드·색상·에셋 일절 비공유)
 
 ---
@@ -31,6 +31,8 @@
 | **PERSONAL EXHIBITION (개인 서재 전시)** | `CREATOR STUDIO` 창작물을 개인 서재 3D 공간에 **책장 진열(양장본)** · **벽면 액자(프레임 글)** · **독서대(펼친 원고)**로 전시 — 콘텐츠(`creations`)와 전시 배치(`exhibitions`) 분리, 한 창작물 다중 공간/슬롯 전시, 원본 수정 시 실시간 반영, 전시 삭제 시 원본 보존, D1 `0003_personal_exhibitions.sql` + Worker API(소유자 검증 `403` · 비공개 전시 비소유자 `404` · `/api/share/:slug` 공개 전시 포함), `전시 관리` 드로어(추가·슬롯·공개/비공개·미리보기·방문자 관점 보기·제거), 에디토리얼 **Exhibition Reader** · **D1 `0003_personal_exhibitions.sql` 적용 · 라이브 API 스모크 통과** | **완료 · 라이브 배포** | PR #15 (`b013162` · Worker `39ee003c`) |
 | **피바디 그랜드 아트리움 폭 확장 (PR #16)** | 피바디 도서관 아트리움 내부 폭 7.6m → **12.8m**(`DIM.halfW 3.8 → 6.4`, 약 1:1.45 W:H)로 확장 — 천창 `skyHalfW 2.35 → 4.2` · 엔드 열 `±2.133m`(3개 ~4.27m 베이) · `OUTER_X 8.78` · `SHELF_X 8.30` · 독서 테이블 `TABLE_X ±3.6` · 램프 `±4.4` · `architecture.ts`·`books.ts`(end 벽 서가 14 컴파트먼트)·`furniture.ts`·`lighting.ts`·`atmosphere.ts`(빛기둥 폭 2.0~2.45m · 먼지 범위 11.8m)·`PeabodyScene.ts`(그림자 카메라 ±11)·`reader.ts`(`READER_PLACEMENT x -2.67`) 갱신 · `cameraRig.ts` `CAMERA_PRESETS`·타깃 클램프 `±(SHELF_X - 0.7)` · `anchors.ts` 좌석 스탠드 `±(SHELF_X - 0.8)`·책상 스팟 `±2.61`·서가 앵커 `±7.32` · `movement.ts` `MOVEMENT_BOUNDS minX/maxX = ±(SHELF_X - 0.6)`(±7.7) — 멀티플레이 보행 동선 확장 | **완료 · 라이브 배포** | PR #16 (`63c9bff` · 최초 Worker `3d011fb4` · PR #17 합본 `1dc67bf0`) |
 | **모바일 카메라·조이스틱 편안함 (PR #17)** | `ExploreController` 카메라를 보행에서 완전 분리(캐러셀 자동 회전 제거 · 수동 드래그 `camYaw`/`camPitch` · 피치 클램프 `[0.18, 0.72]` · 지수 감쇠 · `dist 4.4`/착석 `3.3` · `side 0` · `fov 58`) · `VirtualJoystick` **플로팅 따라오는 앵커**(`MAX_TRAVEL 50px` · 데드존 `0.12` · 왼쪽 아래 존 · 독립 `pointerId` 멀티터치 안전 · 해제/블러/HUD dispose 리셋) · 개인 서재·공동 건물도 동일한 `4.4m`/`0.30` 피치·저감도 드래그·부드러운 감쇠, 방 에디터 `OrbitControls rotateSpeed 0.45` · 전시물 탭(≤8px) vs 드래그 유지 · `tsc`+`vite build` 0 errors · Playwright 데스크톱 51/51 + 모바일 42/42 PASS · **PR #16 영역(`CAMERA_PRESETS`·`dimensions.ts`·`furniture.ts`·`MOVEMENT_BOUNDS`·`READER_PLACEMENT`) 미수정 — 충돌 없는 병합** | **완료 · 라이브 배포** | PR #17 (`3ef0284` · Worker `1dc67bf0`) |
+| **Exploration & Discovery (PR #18)** | 피바디 확장 아트리움 위에 EXPLORE → DISCOVER → INTERACT → READ → REFLECT → COLLECT 탐험 루프 — 첫 방문 퀘스트 6종·실제 독서 판정·발견 기록·탐험 저널, D1 `0004_exploration_discovery.sql`(`exploration_state`·`exploration_discoveries`·`exploration_journal_entries`) + `/api/exploration` GET/PUT·`/discover`·`/journal` | **완료 · 라이브 배포** | PR #18 (`0d8366f` · Worker `180c7456`) |
+| **Personal Exhibition System (PR #19)** | PR #15 전시 기반 위에 5종 3D 전시 형태(`bookshelf`·`frame`·`writing_frame`·`lectern`·`display_table`)·6개 컬렉션 태그·3단계 공개 범위(`private`/`visitors`/`public`)·이동/회전 오프셋·소유자 전용 메타데이터 API(`PUT /api/exhibitions/:id/transform`), D1 `0005_personal_exhibition_system.sql`(`exhibition_metadata`·`exhibition_collections`) | **완료 · 라이브 배포** | PR #19 (`ea706ad` · Worker `180c7456`) |
 
 ---
 
@@ -110,6 +112,8 @@
 - [x] PERSONAL EXHIBITION (PR #15 머지 `b013162` · D1 `0003_personal_exhibitions.sql` 적용 · Worker `39ee003c` 라이브 배포)
 - [x] 피바디 그랜드 아트리움 폭 확장 (PR #16 머지 `63c9bff` · 최초 Worker `3d011fb4` 라이브 배포 · PR #17 합본 `1dc67bf0`)
 - [x] 모바일 카메라·조이스틱 편안함 개편 (PR #17 머지 `3ef0284` · Worker `1dc67bf0` 라이브 배포)
+- [x] Exploration & Discovery (PR #18 머지 `0d8366f` · D1 `0004` 적용 · Worker `180c7456` 라이브 배포)
+- [x] Personal Exhibition System (PR #19 머지 `ea706ad` · D1 `0005` 적용 · Worker `180c7456` 라이브 배포)
 - [ ] 안경 분리 A-포즈 리깅 GLB(`Idle_Stand/Walk/Idle_Sit/Read_Open`) 제작 및 `attachAnimationMixer` 연동
 - [ ] 실시간 비언어 멀티플레이(Durable Objects) 및 다음 3D 도서관 씬 확장
 - [ ] 커스텀 도메인 후보 결정
@@ -316,3 +320,26 @@
 - **스크린샷(육안 확인)**: `/workspace/browser/ra-pr16-peabody-desktop.png` · `/workspace/browser/ra-pr16-peabody-mobile.png` · `/workspace/browser/ra-pr16-room-mobile.png`
 - **라이브 배포 (PR #17 머지 후 실행)**: `main` `3ef0284` 기준 `npm run build`(`tsc --noEmit` · `tsc --noEmit -p tsconfig.worker.json` · `vite build`) **0 errors** → **`reading-atlas` Worker만** `wrangler deploy` — Version ID **`1dc67bf0-ab42-4a0e-86fe-2393b8f44506`** (`https://reading-atlas.ccrlcy.workers.dev`, **PR #16 + PR #17 합본** · 신규 자산 3개 `/index.html`·`/assets/index-Bej3j39v.css`·`/assets/index-CcL5D40K.js` 업로드·나머지 255개 기존 자산 재사용 · 바인딩 `env.DB (reading-atlas-db)`·`env.ASSETS` 유지 · 다른 Worker·D1 미접촉) → **라이브 검증**: `GET /` **HTTP 200**, SHA-256 `95981bbf53d91b25321f79798e6c03000f66874ea7dd5b6e0a30c8c735bd07c4` = 로컬 `dist/index.html` **일치** · `GET /api/health` **HTTP 200** `{"ok":true,"db":"d1"}` · `assets/index-CcL5D40K.js` HTTP 200
 - **PR**: https://github.com/ccrlcy/reading_atlas/pull/17 (머지 `3ef0284` · 완료 · 라이브 배포)
+
+## 18. Exploration & Discovery (PR #18) · Personal Exhibition System (PR #19) — 머지·라이브 배포 (2027-01-02)
+
+`main` **`ea706ad`** (`ea706ade1544a38b9016c71b44a8effb0c6ac37a`, PR #18 `0d8366ff24e37b63b03dc6806e88c45cc42ebd94` → PR #19 `ea706ad`) 기준으로 **`reading-atlas` Worker만** 라이브 배포했다. 다른 Worker(`maru`·`little-island` 등)·D1 마이그레이션·기존 사용자 데이터는 건드리지 않았다.
+
+- **빌드**: Node `v22.19.0` · `npm ci` 0 vulnerabilities · `npm run build`(`tsc --noEmit` · `tsc --noEmit -p tsconfig.worker.json` · `vite build`) **0 errors** — `dist/assets/index-BFJEqwNu.js`(1,222.76 kB · gzip 335.45 kB) · `dist/assets/index-Cu-0fo1Z.css`(155.84 kB · gzip 29.67 kB)
+- **D1**: `0001`~`0005` 기존 적용 상태 유지(마이그레이션 재실행·DB 초기화·기존 행 변경 없음). `GET /api/exploration` 200 응답으로 `0004` 테이블(`exploration_state`·`exploration_discoveries`·`exploration_journal_entries`) 라이브 조회를 확인했고, `0005` `exhibition_metadata` 쓰기·조회를 라이브에서 확인했다.
+- **배포**: Cloudflare 계정 `3591b830bebd5af75a4fff8805f03c0a`(`wrangler whoami` 확인) → `wrangler@4.177.0 deploy` → Worker **`reading-atlas`**, Version ID **`180c7456-34f3-4362-acd6-335a9d834bd6`**, `https://reading-atlas.ccrlcy.workers.dev` — 2027-01-02 14:22 KST (05:22 UTC). 새 정적 자산 3개(`/index.html`·`/assets/index-Cu-0fo1Z.css`·`/assets/index-BFJEqwNu.js`) 업로드, 기존 자산 255개 재사용. 바인딩 `env.DB (reading-atlas-db)` · `env.ASSETS` 유지.
+- **라이브 확인**:
+  - `GET /` **HTTP 200** — SHA-256 **`b441f750fb4487b5b51e683e0dc9a5794387380df19805a562274fbeff48f84f`** = 로컬 `dist/index.html` 일치 (배포 직후 첫 요청은 엣지 전파 중 직전 PR #17 `95981bbf…` 문서가 잠깐 반환됐고, 재요청에서 새 해시 확인) · `assets/index-BFJEqwNu.js` 200 · `assets/index-Cu-0fo1Z.css` 200
+  - `GET /api/health` **HTTP 200** `{"ok":true,"db":"d1"}` · 토큰 없는 `/api/spaces`·`/api/creations`·`/api/exploration` → `401 missing_owner_token`
+- **PR #19 라이브 스모크 (전시·권한·정리)**: 임시 토큰 A/B와 `smk…` 접두사 테스트 행으로 단일 패스 실행 후 전부 정리했다.
+  - 공간 3개 `PRIVATE`/`VISITORS`/`PUBLIC` 저장 확인(`private`/`visitors`/`public`), 창작물 1개(v1·출처 1) 생성, 전시 3개(`private`·`visitors`·`public`) 생성 + `PUT /api/exhibitions/:id/transform`로 `displayKind=display_table`·`collectionTag=reading_log`·`privacy=visitors`·`offset{x:0.5,y:0.1,z:-0.25,rotY:0.7854}` 저장·재조회 확인
+  - **PRIVATE**: 비공유 `PRIVATE` 공간 방문자 조회 `403 forbidden` · 비공개 전시는 방문자/공유 링크 방문자 단건 조회 `404` · `/api/share/:slug` 목록에서 제외 · 소유자만 `200`
+  - **VISITORS**: 공유 링크(`?share=<slug>` · `/api/share/:slug`)로만 노출, 공유 파라미터 없는 방문자 목록에서는 제외(`PUBLIC`만 반환)
+  - **PUBLIC**: 공유 링크와 공유 파라미터 없는 방문자 공개 목록(`public_only`) 모두에서 노출 (전역 공개 디렉터리 엔드포인트는 없고 공간별 방문자 목록·공유 링크가 공개 노출 경로)
+  - **소유자 격리**: 비소유자 B의 `PUT /api/creations/:id` · `PUT /api/exhibitions/:id` · `PUT .../transform` · `DELETE /api/exhibitions/:id` · `PUT/DELETE /api/spaces/:id` · `POST /api/spaces/:id/exhibitions` · `DELETE /api/creations/:id` 모두 `403 forbidden`, 무토큰 쓰기 `401`. `PATCH` 전시 라우트는 미구현으로 `405 method_not_allowed`(무토큰 `401`) — 차단 확인 및 차단 후 데이터 무변경 확인
+  - **owner_hash 비노출**: 캡처한 전체 응답(공유·방문자·소유자·오류 포함)에서 `owner_hash`/`ownerHash`/해시·토큰 값 0건, 공유 응답 작성자 표기는 `Reading Atlas 독자`
+  - **전시 삭제 시 원본 보존**: `DELETE /api/exhibitions/:id` → `200 {creationPreserved:true}` → 원본 `GET /api/creations/:id` 200(제목·v1·출처 1 유지), `/versions` 1건 유지, 삭제 전시 `404`, 공유 링크 목록에서만 제거
+  - **정리**: 테스트 전시 3개 · 창작물 1개(버전 1·출처 1) · 공간 3개 API 삭제(각 200) → 소유자 A 재조회 `spaces 0 · creations 0 · exhibitions 0`, 삭제 창작물 `404`, 삭제 공간 공유 슬러그 `404`. **잔여 테스트 행 0** (API 기준; 배포용 토큰은 D1 조회 권한 없음 `7403`이라 CLI 행 수 직접 조회는 미실행)
+  - **PR #18**: `GET /api/exploration` 신규 토큰 A/B 각각 `200 {"ok":true,"state":null,"discoveries":[],"journal":[]}`, 무토큰 `401`, 잘못된 `kind`/`eventType`/`state` 요청 `400 invalid_kind`/`invalid_event_type`/`invalid_state`(쓰기 전 검증). **유효 쓰기 경로(`PUT /api/exploration`·`POST /discover`·`POST /journal`)는 라이브에서 실행하지 않았다** — 탐험 행은 삭제 API가 없고 배포용 토큰에 D1 권한이 없어 테스트 행을 지울 수 없기 때문(테스트 행 0 유지 목적). 라우트·인증·검증·`0004` 테이블 조회는 확인됨.
+  - 스모크 결과 원문: `/workspace/tmp/ra18_smoke_results.json` (63/63 PASS) · 배포 로그 `/workspace/tmp/ra18_deploy.log`
+- **PR**: https://github.com/ccrlcy/reading_atlas/pull/18 (머지 `0d8366f`) · https://github.com/ccrlcy/reading_atlas/pull/19 (머지 `ea706ad`)
