@@ -32,26 +32,26 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     index: '01',
     label: 'Entrance',
     labelKo: '입구 전경',
-    pos: [0, 2.45, 10.55],
-    target: [0, 7.1, -7.5],
-    fov: 62
+    pos: [0, 2.55, 11.15],
+    target: [0, 6.8, -7.5],
+    fov: 64
   },
   {
     id: 'aisle',
     index: '02',
     label: 'Central Aisle',
     labelKo: '중앙 통로',
-    pos: [0, 1.72, 5.25],
+    pos: [0, 1.72, 5.4],
     target: [0, 2.55, -6.0],
-    fov: 58
+    fov: 60
   },
   {
     id: 'table',
     index: '03',
     label: 'Reading Table',
     labelKo: '열람 책상',
-    pos: [0.55, 1.62, 5.2],
-    target: [-1.65, 0.72, 2.25],
+    pos: [-1.5, 1.62, 5.2],
+    target: [-3.7, 0.72, 2.25],
     fov: 48
   },
   {
@@ -59,9 +59,9 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     index: '04',
     label: 'Gallery · Tier 3',
     labelKo: '3층 회랑',
-    pos: [4.5, 11.62, 6.6],
-    target: [-2.2, 9.0, -3.4],
-    fov: 60
+    pos: [7.1, 11.62, 6.6],
+    target: [-2.8, 8.8, -3.4],
+    fov: 62
   },
   {
     id: 'lookup',
@@ -70,15 +70,15 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     labelKo: '천창 올려보기',
     pos: [0.45, 1.5, 4.5],
     target: [0.0, 14.4, -2.6],
-    fov: 74
+    fov: 76
   },
   {
     id: 'reader',
     index: '06',
     label: 'Reader',
     labelKo: '열람자 클로즈업',
-    pos: [-0.718, 1.36, 4.759],
-    target: [-0.637, 1.12, 2.667],
+    pos: [-2.768, 1.36, 4.759],
+    target: [-2.687, 1.12, 2.667],
     fov: 36
   }
 ];
@@ -234,7 +234,8 @@ export class CameraRig {
 
     // keep the orbit target inside the building envelope
     const t = this.controls.target;
-    t.x = THREE.MathUtils.clamp(t.x, -5.2, 5.2);
+    const maxTargetX = SHELF_X - 0.7;
+    t.x = THREE.MathUtils.clamp(t.x, -maxTargetX, maxTargetX);
     t.y = THREE.MathUtils.clamp(t.y, 0.3, 17.2);
     t.z = THREE.MathUtils.clamp(t.z, -12.2, 12.2);
 

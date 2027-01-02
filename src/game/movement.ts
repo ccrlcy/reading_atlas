@@ -14,9 +14,15 @@ import * as THREE from 'three';
 import type { CameraRig } from '../scene/cameraRig';
 import type { ReaderCharacter } from '../scene/reader';
 import { TABLE_HALF, TABLE_X, TABLE_Z, type SeatSpot } from '../scene/furniture';
+import { SHELF_X } from '../scene/dimensions';
 import { findNearestAnchor, type AnchorKind, type InteractableAnchor } from './anchors';
 
-export const MOVEMENT_BOUNDS = { minX: -5.1, maxX: 5.1, minZ: -12.8, maxZ: 12.8 } as const;
+export const MOVEMENT_BOUNDS = {
+  minX: -(SHELF_X - 0.6),
+  maxX: SHELF_X - 0.6,
+  minZ: -12.8,
+  maxZ: 12.8
+} as const;
 export const WALK_SPEED_MPS = 1.15; // docs/CHARACTER_SPEC.md — Walk clip, slow library stride
 export const PLAYER_RADIUS = 0.27;
 const CAMERA_FLOOR_MIN_Y = 0.55;

@@ -27,7 +27,7 @@ export interface FurnitureResult {
 }
 
 export const TABLE_Z = [-6.6, -2.2, 2.2, 6.6];
-export const TABLE_X = [-1.55, 1.55];
+export const TABLE_X = [-3.6, 3.6];
 /** Half extents of a reading table top (0.96 × 3.0 m). */
 export const TABLE_HALF = { x: 0.48, z: 1.5 } as const;
 
@@ -286,7 +286,7 @@ export function buildFurniture(mats: MaterialSet, aniso: number): FurnitureResul
     addSconce(SHELF_X - 0.1, sconceY, zc);
     addSconce(-(SHELF_X - 0.1), sconceY, zc);
   }
-  for (const xc of [-2.85, 2.85]) {
+  for (const xc of [-4.4, 4.4]) {
     addSconce(xc, sconceY, SHELF_Z - 0.1);
     addSconce(xc, sconceY, -(SHELF_Z - 0.1));
   }

@@ -165,8 +165,8 @@ export class PeabodyScene {
     const sun = this.lighting.sun;
     sun.castShadow = quality === 'high';
     sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.left = -8;
-    sun.shadow.camera.right = 8;
+    sun.shadow.camera.left = -11;
+    sun.shadow.camera.right = 11;
     sun.shadow.camera.top = 16;
     sun.shadow.camera.bottom = -16;
     sun.shadow.camera.near = 4;

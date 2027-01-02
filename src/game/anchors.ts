@@ -6,7 +6,8 @@
  * Peabody's seats are built from the deterministic chair positions exported by
  * the furniture generator, so a seat anchor always lines up with a real chair.
  */
-import type { SeatSpot } from '../scene/furniture';
+import { SHELF_X } from '../scene/dimensions';
+import { TABLE_HALF, TABLE_X, type SeatSpot } from '../scene/furniture';
 
 export type AnchorKind = 'seat' | 'bookshelf' | 'reading_spot' | 'window_view' | 'portal';
 
@@ -46,12 +47,13 @@ export const INTERACT_RADIUS: Record<AnchorKind, number> = {
 
 export function buildPeabodyAnchors(seats: SeatSpot[]): InteractableAnchor[] {
   const anchors: InteractableAnchor[] = [];
+  const standMaxX = SHELF_X - 0.8;
 
   /* ---- reading seats (24 chairs, seat_y = 0.45 m) ---- */
   seats.forEach((s, i) => {
     const [fx, fz] = forward(s.yaw);
     // Stand up just behind the chair (away from the table), clear of the chair collider.
-    const standX = Math.max(-4.9, Math.min(4.9, s.x - fx * 0.8));
+    const standX = Math.max(-standMaxX, Math.min(standMaxX, s.x - fx * 0.8));
     const standZ = Math.max(-12.5, Math.min(12.5, s.z - fz * 0.8));
     anchors.push({
       id: `seat-${String(i + 1).padStart(2, '0')}`,
@@ -69,23 +71,25 @@ export function buildPeabodyAnchors(seats: SeatSpot[]): InteractableAnchor[] {
 
   /* ---- desk reading spots (the aisle edge of each reading table) ---- */
   const tableZ = [-6.6, -2.2, 2.2, 6.6];
+  const westSpotX = TABLE_X[0] + TABLE_HALF.x + 0.51; // -2.61 m
+  const eastSpotX = TABLE_X[1] - TABLE_HALF.x - 0.51; // +2.61 m
   tableZ.forEach((tz, i) => {
-    // West row: spot at x = -0.56 facing the table (-X → yaw -π/2)
+    // West row: spot on the aisle side facing the table (-X → yaw -π/2)
     anchors.push({
       id: `desk-w-${i + 1}`,
       kind: 'reading_spot',
-      position: [-0.56, 0, tz],
+      position: [westSpotX, 0, tz],
       yaw: -Math.PI / 2,
       deskHeight: DESK_HEIGHT_M,
       label: 'Read at Desk',
       labelKo: '책상에서 읽기',
       group: `West table · z ${tz}`
     });
-    // East row: spot at x = +0.56 facing the table (+X → yaw +π/2)
+    // East row: spot on the aisle side facing the table (+X → yaw +π/2)
     anchors.push({
       id: `desk-e-${i + 1}`,
       kind: 'reading_spot',
-      position: [0.56, 0, tz],
+      position: [eastSpotX, 0, tz],
       yaw: Math.PI / 2,
       deskHeight: DESK_HEIGHT_M,
       label: 'Read at Desk',
@@ -94,14 +98,15 @@ export function buildPeabodyAnchors(seats: SeatSpot[]): InteractableAnchor[] {
     });
   });
 
-  /* ---- hero bookshelves (ground-tier wall cases, ±5.70 m) ---- */
+  /* ---- hero bookshelves (ground-tier wall cases, ±SHELF_X) ---- */
+  const shelfStandX = SHELF_X - 0.98; // ±7.32 m
   const shelves: Array<{ id: string; x: number; z: number; yaw: number; label: string }> = [
-    { id: 'shelf-w-1', x: -4.72, z: -7.8, yaw: -Math.PI / 2, label: 'West Stack · North' },
-    { id: 'shelf-w-2', x: -4.72, z: -1.6, yaw: -Math.PI / 2, label: 'West Stack · Centre' },
-    { id: 'shelf-w-3', x: -4.72, z: 4.8, yaw: -Math.PI / 2, label: 'West Stack · South' },
-    { id: 'shelf-e-1', x: 4.72, z: -5.4, yaw: Math.PI / 2, label: 'East Stack · North' },
-    { id: 'shelf-e-2', x: 4.72, z: 0.8, yaw: Math.PI / 2, label: 'East Stack · Centre' },
-    { id: 'shelf-e-3', x: 4.72, z: 7.0, yaw: Math.PI / 2, label: 'East Stack · South' }
+    { id: 'shelf-w-1', x: -shelfStandX, z: -7.8, yaw: -Math.PI / 2, label: 'West Stack · North' },
+    { id: 'shelf-w-2', x: -shelfStandX, z: -1.6, yaw: -Math.PI / 2, label: 'West Stack · Centre' },
+    { id: 'shelf-w-3', x: -shelfStandX, z: 4.8, yaw: -Math.PI / 2, label: 'West Stack · South' },
+    { id: 'shelf-e-1', x: shelfStandX, z: -5.4, yaw: Math.PI / 2, label: 'East Stack · North' },
+    { id: 'shelf-e-2', x: shelfStandX, z: 0.8, yaw: Math.PI / 2, label: 'East Stack · Centre' },
+    { id: 'shelf-e-3', x: shelfStandX, z: 7.0, yaw: Math.PI / 2, label: 'East Stack · South' }
   ];
   shelves.forEach((s) => {
     anchors.push({

@@ -7,8 +7,8 @@
  *  - 5 cast-iron balcony tiers above the ground floor (= 6 stack levels)
  */
 export const DIM = {
-  /** Inner atrium half-width (25 ft span → 3.8 m half) */
-  halfW: 3.8,
+  /** Inner atrium half-width (widened to 12.8 m span → 6.4 m half, ~1:1.45 W:H) */
+  halfW: 6.4,
   /** Inner atrium half-length (75 ft span → 11.45 m half) */
   halfL: 11.45,
   /** Floor to laylight */
@@ -25,22 +25,22 @@ export const DIM = {
   shelfDepth: 0.48,
   /** Column centres along the long (X = ±halfW) sides */
   longColsZ: [-11.45, -7.633, -3.817, 0, 3.817, 7.633, 11.45],
-  /** Extra column centres along the short (Z = ±halfL) ends */
-  endColsX: [-1.9, 1.9],
+  /** Extra column centres along the short (Z = ±halfL) ends (3 equal ~4.27 m bays) */
+  endColsX: [-2.133, 2.133],
   /** Column shaft radius */
   colR: 0.215,
   /** Ceiling / skylight opening */
-  skyHalfW: 2.35,
+  skyHalfW: 4.2,
   skyHalfL: 9.6,
   /** Skylight glass plane height (recessed above the ceiling) */
   skyGlassY: 19.25
 } as const;
 
-export const OUTER_X = DIM.halfW + DIM.galleryW + DIM.shelfDepth; // 6.18
+export const OUTER_X = DIM.halfW + DIM.galleryW + DIM.shelfDepth; // 8.78
 export const OUTER_Z = DIM.halfL + DIM.galleryW + DIM.shelfDepth; // 13.83
 
 /** Shelf face planes (front of the bookshelves) */
-export const SHELF_X = DIM.halfW + DIM.galleryW; // 5.70
+export const SHELF_X = DIM.halfW + DIM.galleryW; // 8.30
 export const SHELF_Z = DIM.halfL + DIM.galleryW; // 13.35
 
 /** Floor level for tier index 0..5 (0 = ground) */
