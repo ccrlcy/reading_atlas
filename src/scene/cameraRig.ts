@@ -16,6 +16,12 @@ export const CAMERA_BOUNDS = {
   minZ: -(SHELF_Z - 0.45),
   maxZ: SHELF_Z - 0.45
 } as const;
+export interface CameraPose {
+  position: [number, number, number];
+  target: [number, number, number];
+  fov: number;
+}
+
 export interface CameraPreset {
   id: string;
   index: string;
@@ -101,6 +107,7 @@ export class CameraRig {
   readonly controls: OrbitControls;
   private tween: Tween | null = null;
   private userInterrupted = false;
+  private cinematicMode = false;
   activePreset = CAMERA_PRESETS[0].id;
 
   /* ---- Explore follow camera (Milestone 1) ---- */
@@ -169,6 +176,45 @@ export class CameraRig {
     this.userInterrupted = false;
   }
 
+  /** Temporarily transfers camera ownership to a scripted opening sequence. */
+  beginCinematic(): CameraPose {
+    const pose: CameraPose = {
+      position: this.camera.position.toArray() as [number, number, number],
+      target: this.controls.target.toArray() as [number, number, number],
+      fov: this.camera.fov
+    };
+    if (this.followMode) this.setFollowMode(false);
+    this.tween = null;
+    this.cinematicMode = true;
+    this.controls.enabled = false;
+    return pose;
+  }
+
+  /** Apply a camera pose while the cinematic owns the camera. */
+  setCinematicPose(pose: CameraPose): void {
+    if (!this.cinematicMode) return;
+    this.camera.position.set(...pose.position);
+    this.controls.target.set(...pose.target);
+    this.camera.fov = pose.fov;
+    this.camera.updateProjectionMatrix();
+    this.camera.lookAt(this.controls.target);
+  }
+
+  /** Return camera ownership to the player, restoring the pre-intro view. */
+  endCinematic(pose?: CameraPose): void {
+    if (!this.cinematicMode) return;
+    this.cinematicMode = false;
+    this.controls.enabled = true;
+    if (pose) {
+      this.camera.position.set(...pose.position);
+      this.controls.target.set(...pose.target);
+      this.camera.fov = pose.fov;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.lookAt(this.controls.target);
+    this.controls.update();
+  }
+
   /**
    * Switch between orbit mode and the third-person explore follow camera.
    * Follow frames are fed by `updateFollow`; the orbit controls are parked so
@@ -216,7 +262,7 @@ export class CameraRig {
   }
 
   update(dt: number): void {
-    if (this.followMode) return;
+    if (this.cinematicMode || this.followMode) return;
     if (this.tween) {
       const tw = this.tween;
       tw.t = Math.min(1, tw.t + dt / tw.duration);
