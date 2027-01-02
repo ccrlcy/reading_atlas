@@ -453,6 +453,8 @@ function normalizeSharedExhibitions(raw: unknown): ExhibitionDisplayItem[] {
       exhibitionType: r.exhibitionType,
       displayKind: r.displayKind,
       collectionTag: r.collectionTag,
+      collectionTitle: r.collectionTitle,
+      collectionDescription: r.collectionDescription,
       privacy: r.privacy ?? r.privacyScope,
       offset: r.offset,
       slotKey: r.slotKey,
@@ -839,4 +841,52 @@ export async function pullExhibitionsFromCloud(): Promise<CloudExhibitionsPullRe
     }
   }
   return { ok: true, exhibitions: out };
+}
+
+/* ------------------------------------------------------------------ */
+/* Custom exhibition collections sync (PR #21)                         */
+/* ------------------------------------------------------------------ */
+
+export async function pullCustomCollectionsFromCloud(
+  spaceId: string
+): Promise<{ ok: boolean; collections: unknown[] }> {
+  if (!(await isCloudActive())) return { ok: false, collections: [] };
+  const res = await cloudRequest(`/spaces/${encodeURIComponent(spaceId)}/exhibition-collections`, {
+    method: 'GET'
+  });
+  if (!res.ok) return { ok: false, collections: [] };
+  const list = Array.isArray(res.data?.collections) ? (res.data?.collections as unknown[]) : [];
+  return { ok: true, collections: list };
+}
+
+export async function pushCustomCollectionToCloud(
+  collection: { id: string; spaceId: string; title: string; description: string; sortOrder: number },
+  existsInCloud: boolean
+): Promise<{ ok: boolean; reason?: string }> {
+  if (!(await isCloudActive())) return { ok: false, reason: 'db_unconfigured' };
+  const res = existsInCloud
+    ? await cloudRequest(`/exhibition-collections/${encodeURIComponent(collection.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          title: collection.title,
+          description: collection.description,
+          sortOrder: collection.sortOrder
+        })
+      })
+    : await cloudRequest(`/spaces/${encodeURIComponent(collection.spaceId)}/exhibition-collections`, {
+        method: 'POST',
+        body: JSON.stringify({
+          id: collection.id,
+          title: collection.title,
+          description: collection.description,
+          sortOrder: collection.sortOrder
+        })
+      });
+  return res.ok ? { ok: true } : { ok: false, reason: res.reason };
+}
+
+export async function deleteCustomCollectionFromCloud(id: string): Promise<{ ok: boolean; reason?: string }> {
+  if (!(await isCloudActive())) return { ok: false, reason: 'db_unconfigured' };
+  const res = await cloudRequest(`/exhibition-collections/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  return res.ok ? { ok: true } : { ok: false, reason: res.reason };
 }

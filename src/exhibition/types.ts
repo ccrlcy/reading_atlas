@@ -74,12 +74,30 @@ export interface Exhibition {
   cloudSyncedAt: string | null;
   /** PR #19 additive visual kind (defaults to exhibitionType). */
   displayKind?: ExhibitionDisplayKind;
-  /** PR #19 additive thematic collection id. */
-  collectionTag?: ExhibitionCollectionId;
+  /** PR #19/21 additive thematic collection id (built-in or custom `col_*`). */
+  collectionTag?: string;
   /** PR #19 additive 3-tier privacy scope (defaults from visibility). */
   privacy?: ExhibitionPrivacy;
   /** PR #19 additive user move/rotate offset relative to resolved slot. */
   offset?: ExhibitionTransformOffset;
+  /** PR #21 optional resolved collection label for visitor/shared views. */
+  collectionTitle?: string;
+  collectionDescription?: string;
+}
+
+export const CUSTOM_COLLECTIONS_KEY = 'reading_atlas_exhibition_collections_v1';
+export const MAX_CUSTOM_COLLECTIONS_PER_SPACE = 12;
+
+export interface CustomExhibitionCollection {
+  id: string;
+  spaceId: string;
+  slug: string;
+  title: string;
+  description: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  cloudSyncedAt: string | null;
 }
 
 /**
@@ -194,8 +212,12 @@ export function isExhibitionPrivacy(value: unknown): value is ExhibitionPrivacy 
   return typeof value === 'string' && PRIVACY_SET.has(value);
 }
 
-export function isExhibitionCollectionId(value: unknown): value is ExhibitionCollectionId {
-  return typeof value === 'string' && COLLECTION_SET.has(value);
+export function isCustomCollectionId(value: unknown): value is string {
+  return typeof value === 'string' && /^col_[a-zA-Z0-9_-]{4,48}$/.test(value);
+}
+
+export function isExhibitionCollectionId(value: unknown): value is string {
+  return typeof value === 'string' && (COLLECTION_SET.has(value) || isCustomCollectionId(value));
 }
 
 export function displayKindToBaseType(kind: ExhibitionDisplayKind): ExhibitionType {
@@ -206,8 +228,81 @@ export function exhibitionDisplayKindMeta(kind: ExhibitionDisplayKind): Exhibiti
   return EXHIBITION_DISPLAY_KIND_META.find((m) => m.id === kind) ?? EXHIBITION_DISPLAY_KIND_META[1];
 }
 
-export function exhibitionCollectionMeta(id: ExhibitionCollectionId | undefined) {
-  return EXHIBITION_COLLECTIONS.find((c) => c.id === id) ?? EXHIBITION_COLLECTIONS[5];
+export function exhibitionCollectionMeta(
+  id: string | undefined,
+  customList: CustomExhibitionCollection[] = [],
+  fallbackTitle?: string
+): { id: string; labelKo: string; labelEn: string; isCustom: boolean } {
+  const builtIn = EXHIBITION_COLLECTIONS.find((c) => c.id === id);
+  if (builtIn) return { ...builtIn, isCustom: false };
+  const custom = id ? customList.find((c) => c.id === id) : undefined;
+  if (custom) return { id: custom.id, labelKo: custom.title, labelEn: 'Custom', isCustom: true };
+  if (id && fallbackTitle) return { id, labelKo: fallbackTitle, labelEn: 'Custom', isCustom: true };
+  return { ...EXHIBITION_COLLECTIONS[5], isCustom: false };
+}
+
+export function sanitizeCollectionTitle(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 24);
+}
+
+export function sanitizeCollectionDescription(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+export function randomCustomCollectionId(): string {
+  let hex = '';
+  try {
+    const bytes = new Uint8Array(6);
+    crypto.getRandomValues(bytes);
+    for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, '0');
+  } catch {
+    for (let i = 0; i < 12; i++) hex += Math.floor(Math.random() * 16).toString(16);
+  }
+  return `col_${hex}`;
+}
+
+export function normalizeCustomCollection(raw: unknown): CustomExhibitionCollection | null {
+  const r = asRecord(raw);
+  if (!r) return null;
+  const id = typeof r.id === 'string' && isCustomCollectionId(r.id) ? r.id : '';
+  const spaceId = typeof r.spaceId === 'string' && ID_RE.test(r.spaceId) ? r.spaceId : '';
+  const title = sanitizeCollectionTitle(r.title);
+  if (!id || !spaceId || !title) return null;
+  const slug = typeof r.slug === 'string' && /^[a-z0-9_-]{1,48}$/.test(r.slug) ? r.slug : id;
+  const now = new Date().toISOString();
+  const createdAt = isoString(r.createdAt, now);
+  const updatedAt = isoString(r.updatedAt, createdAt);
+  const sortOrder =
+    typeof r.sortOrder === 'number' && Number.isFinite(r.sortOrder)
+      ? Math.max(0, Math.min(1000, Math.floor(r.sortOrder)))
+      : 0;
+  return {
+    id,
+    spaceId,
+    slug,
+    title,
+    description: sanitizeCollectionDescription(r.description),
+    sortOrder,
+    createdAt,
+    updatedAt,
+    cloudSyncedAt: typeof r.cloudSyncedAt === 'string' ? isoString(r.cloudSyncedAt, updatedAt) : null
+  };
+}
+
+export function normalizeCustomCollections(raw: unknown): CustomExhibitionCollection[] {
+  const root = asRecord(raw);
+  const list = root && Array.isArray(root.collections) ? root.collections : Array.isArray(raw) ? raw : [];
+  const out: CustomExhibitionCollection[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    const col = normalizeCustomCollection(item);
+    if (!col || seen.has(col.id)) continue;
+    seen.add(col.id);
+    out.push(col);
+  }
+  return out;
 }
 
 export function exhibitionTypeMeta(type: ExhibitionType): ExhibitionTypeMeta {
@@ -287,7 +382,7 @@ export function normalizeExhibition(raw: unknown): Exhibition | null {
   const displayKind: ExhibitionDisplayKind = isExhibitionDisplayKind(r.displayKind)
     ? r.displayKind
     : r.exhibitionType;
-  const collectionTag: ExhibitionCollectionId = isExhibitionCollectionId(r.collectionTag)
+  const collectionTag: string = isExhibitionCollectionId(r.collectionTag)
     ? r.collectionTag
     : 'my_writings';
   const rawOff = asRecord(r.offset);

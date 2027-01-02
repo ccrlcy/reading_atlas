@@ -229,7 +229,7 @@ export function updateExhibition(id: string, patch: ExhibitionPatch): Exhibition
     patch.displayKind !== undefined && isExhibitionDisplayKind(patch.displayKind)
       ? patch.displayKind
       : current.displayKind ?? exhibitionType;
-  const collectionTag: ExhibitionCollectionId =
+  const collectionTag: string =
     patch.collectionTag !== undefined && isExhibitionCollectionId(patch.collectionTag)
       ? patch.collectionTag
       : current.collectionTag ?? 'my_writings';
