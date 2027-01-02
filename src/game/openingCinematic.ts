@@ -191,6 +191,7 @@ export class OpeningCinematic {
     document.body.appendChild(root);
     this.root = root;
     skip.focus({ preventScroll: true });
+    skip.focus({ preventScroll: true });
   }
 
   private finish(skipped: boolean): void {
