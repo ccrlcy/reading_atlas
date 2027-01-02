@@ -1448,6 +1448,18 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
     return createExhibitionRoute(request, db, owner, decodeURIComponent(segments[2]));
   }
 
+  /* /api/exhibitions (GET all owner exhibitions) */
+  if (segments.length === 2 && segments[0] === 'api' && segments[1] === 'exhibitions') {
+    if (method !== 'GET') return fail(405, 'method_not_allowed');
+    return listOwnerExhibitionsRoute(db, owner.ownerHash);
+  }
+
+  /* /api/exhibitions/:id/transform (PUT owner-scoped move/rotate offset & metadata) */
+  if (segments.length === 4 && segments[0] === 'api' && segments[1] === 'exhibitions' && segments[3] === 'transform') {
+    if (method !== 'PUT') return fail(405, 'method_not_allowed');
+    return updateExhibitionMetadataRoute(request, db, owner.ownerHash, decodeURIComponent(segments[2]));
+  }
+
   /* /api/exhibitions/:id (GET handled above · PUT/DELETE owner-scoped) */
   if (segments.length === 3 && segments[0] === 'api' && segments[1] === 'exhibitions') {
     const id = decodeURIComponent(segments[2]);
@@ -1502,6 +1514,163 @@ async function readExplorationJson<T>(request: Request): Promise<T | null> {
   } catch {
     return null;
   }
+}
+
+const VALID_DISPLAY_KINDS = new Set(['bookshelf', 'frame', 'writing_frame', 'lectern', 'display_table']);
+const VALID_PRIVACY_SCOPES = new Set(['private', 'visitors', 'public']);
+const VALID_COLLECTION_TAGS = new Set([
+  'beloved_quotes',
+  'reread_books',
+  'reading_log',
+  'fragments',
+  'recommended',
+  'my_writings'
+]);
+
+function clampNum(v: unknown, min: number, max: number): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return 0;
+  return Number(Math.max(min, Math.min(max, v)).toFixed(4));
+}
+
+async function listOwnerExhibitionsRoute(db: D1Database, ownerHash: string): Promise<Response> {
+  const rows = await db
+    .prepare(
+      `SELECT e.id, e.space_id, e.creation_id, e.exhibition_type, e.slot_key, e.position_json,
+              e.sort_order, e.visibility, e.created_at, e.updated_at,
+              m.display_kind, m.collection_tag, m.privacy_scope, m.offset_x, m.offset_y, m.offset_z, m.offset_rot_y
+       FROM exhibitions e
+       LEFT JOIN exhibition_metadata m ON m.exhibition_id = e.id
+       WHERE e.owner_hash = ?
+       ORDER BY e.space_id ASC, e.sort_order ASC, e.created_at ASC`
+    )
+    .bind(ownerHash)
+    .all<{
+      id: string;
+      space_id: string;
+      creation_id: string;
+      exhibition_type: string;
+      slot_key: string;
+      position_json: string;
+      sort_order: number;
+      visibility: string;
+      created_at: string;
+      updated_at: string;
+      display_kind: string | null;
+      collection_tag: string | null;
+      privacy_scope: string | null;
+      offset_x: number | null;
+      offset_y: number | null;
+      offset_z: number | null;
+      offset_rot_y: number | null;
+    }>();
+
+  const exhibitions = (rows.results ?? []).map((r) => {
+    let position = { x: 0, y: 0, z: 0, rotY: 0 };
+    try {
+      position = JSON.parse(r.position_json) as typeof position;
+    } catch {
+      /* keep fallback */
+    }
+    return {
+      id: r.id,
+      spaceId: r.space_id,
+      creationId: r.creation_id,
+      exhibitionType: r.exhibition_type,
+      slotKey: r.slot_key,
+      position,
+      sortOrder: r.sort_order,
+      visibility: r.visibility,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+      displayKind: r.display_kind ?? r.exhibition_type,
+      collectionTag: r.collection_tag ?? 'my_writings',
+      privacy: r.privacy_scope ?? (r.visibility === 'private' ? 'private' : 'public'),
+      offset: {
+        x: r.offset_x ?? 0,
+        y: r.offset_y ?? 0,
+        z: r.offset_z ?? 0,
+        rotY: r.offset_rot_y ?? 0
+      }
+    };
+  });
+  return jsonResponse({ ok: true, exhibitions });
+}
+
+async function updateExhibitionMetadataRoute(
+  request: Request,
+  db: D1Database,
+  ownerHash: string,
+  exhibitionId: string
+): Promise<Response> {
+  const existing = await db
+    .prepare('SELECT id, owner_hash, exhibition_type, visibility FROM exhibitions WHERE id = ?')
+    .bind(exhibitionId)
+    .first<{ id: string; owner_hash: string; exhibition_type: string; visibility: string }>();
+  if (!existing) return fail(404, 'exhibition_not_found');
+  if (existing.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  const body = await readExplorationJson<{
+    displayKind?: unknown;
+    collectionTag?: unknown;
+    privacy?: unknown;
+    offset?: { x?: unknown; y?: unknown; z?: unknown; rotY?: unknown };
+  }>(request);
+  if (!body || typeof body !== 'object') return fail(400, 'invalid_body');
+
+  const displayKind =
+    typeof body.displayKind === 'string' && VALID_DISPLAY_KINDS.has(body.displayKind)
+      ? body.displayKind
+      : existing.exhibition_type;
+  const collectionTag =
+    typeof body.collectionTag === 'string' && VALID_COLLECTION_TAGS.has(body.collectionTag)
+      ? body.collectionTag
+      : 'my_writings';
+  const privacy =
+    typeof body.privacy === 'string' && VALID_PRIVACY_SCOPES.has(body.privacy)
+      ? body.privacy
+      : existing.visibility === 'private'
+        ? 'private'
+        : 'public';
+  const offsetX = clampNum(body.offset?.x, -4, 4);
+  const offsetY = clampNum(body.offset?.y, -1, 2);
+  const offsetZ = clampNum(body.offset?.z, -4, 4);
+  const offsetRotY = clampNum(body.offset?.rotY, -Math.PI * 2, Math.PI * 2);
+  const now = new Date().toISOString();
+
+  await db
+    .prepare(
+      `INSERT INTO exhibition_metadata
+        (exhibition_id, owner_hash, display_kind, collection_tag, privacy_scope, offset_x, offset_y, offset_z, offset_rot_y, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(exhibition_id) DO UPDATE SET
+         display_kind = excluded.display_kind,
+         collection_tag = excluded.collection_tag,
+         privacy_scope = excluded.privacy_scope,
+         offset_x = excluded.offset_x,
+         offset_y = excluded.offset_y,
+         offset_z = excluded.offset_z,
+         offset_rot_y = excluded.offset_rot_y,
+         updated_at = excluded.updated_at`
+    )
+    .bind(exhibitionId, ownerHash, displayKind, collectionTag, privacy, offsetX, offsetY, offsetZ, offsetRotY, now)
+    .run();
+
+  // Keep base `exhibitions.visibility` synchronized for legacy visitor queries
+  const baseVis = privacy === 'private' ? 'private' : 'public';
+  await db
+    .prepare('UPDATE exhibitions SET visibility = ?, updated_at = ? WHERE id = ? AND owner_hash = ?')
+    .bind(baseVis, now, exhibitionId, ownerHash)
+    .run();
+
+  return jsonResponse({
+    ok: true,
+    exhibitionId,
+    displayKind,
+    collectionTag,
+    privacy,
+    offset: { x: offsetX, y: offsetY, z: offsetZ, rotY: offsetRotY },
+    updatedAt: now
+  });
 }
 
 async function getExplorationRoute(db: D1Database, owner: string): Promise<Response> {
