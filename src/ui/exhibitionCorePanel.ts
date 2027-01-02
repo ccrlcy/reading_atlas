@@ -24,6 +24,7 @@ import {
   type ExhibitionVenueType
 } from '../exhibition/coreTypes';
 import * as creationStore from '../creator/creationStore';
+import { openExhibitionGallery } from '../scene/ExhibitionGalleryView';
 
 function esc(text: string): string {
   return text
@@ -138,6 +139,7 @@ export class ExhibitionCorePanel {
                   </div>
                   <div class="exc-card__actions">
                     <button type="button" class="lib-btn lib-btn--primary" data-exc-open="${esc(p.id)}">전시 관리</button>
+                    <button type="button" class="lib-btn" data-exc-open-3d="${esc(p.id)}">3D 전시실 열기</button>
                     <button type="button" class="lib-btn lib-btn--danger" data-exc-del="${esc(p.id)}">삭제</button>
                   </div>
                   ${
@@ -312,7 +314,10 @@ export class ExhibitionCorePanel {
       <div class="exc-detail">
         <div class="exm__form-head">
           <button type="button" class="exm__linkbtn" data-exc-back>← 목록으로</button>
-          <span class="exc-badge">${esc(CORE_VENUE_TYPE_META[p.venueType].labelKo)}</span>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button type="button" class="lib-btn lib-btn--primary" data-exc-open-3d-detail>3D 전시실 열기</button>
+            <span class="exc-badge">${esc(CORE_VENUE_TYPE_META[p.venueType].labelKo)}</span>
+          </div>
         </div>
 
         <div class="exm-cols">
@@ -451,6 +456,24 @@ export class ExhibitionCorePanel {
         this.setStatus(`전시 ‘${res.data.title}’을 생성했습니다.`, false);
       }
       this.onChanged();
+      return true;
+    }
+    const open3dBtn = hit('[data-exc-open-3d]');
+    if (open3dBtn) {
+      const id = open3dBtn.dataset.excOpen3d;
+      if (id) {
+        const res = await coreStore.getProjectDetail(id);
+        if (res.ok && res.data) {
+          openExhibitionGallery(res.data);
+        } else {
+          this.setStatus(this.mapError(res.error), true);
+          this.onChanged();
+        }
+      }
+      return true;
+    }
+    if (hit('[data-exc-open-3d-detail]') && this.activeDetail) {
+      openExhibitionGallery(this.activeDetail);
       return true;
     }
     const openBtn = hit('[data-exc-open]');
