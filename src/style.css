@@ -8239,3 +8239,115 @@ body.ui-hidden .quest-hud {
 .exm-col-confirm p {
   margin: 0 0 8px;
 }
+
+/* Exhibition Core Phase 1 Panel */
+.exc {
+  border: 1px solid var(--line, rgba(28, 25, 22, 0.14));
+  background: var(--paper, #f6f2ea);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+
+.exc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.exc-card {
+  border: 1px solid rgba(28, 25, 22, 0.14);
+  background: rgba(255, 255, 255, 0.65);
+  padding: 10px 12px;
+}
+
+.exc-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.exc-card__sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: rgba(28, 25, 22, 0.72);
+}
+
+.exc-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 8px;
+  font-size: 11px;
+  color: rgba(28, 25, 22, 0.62);
+}
+
+.exc-card__actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.exc-badge {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border: 1px solid rgba(27, 67, 50, 0.35);
+  color: var(--emerald, #1b4332);
+  background: rgba(27, 67, 50, 0.06);
+}
+
+.exc-inline-venue {
+  display: flex;
+  gap: 6px;
+}
+
+.exc-inline-venue .exm-col-input {
+  flex: 1 1 auto;
+}
+
+.exc-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.exc-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 8px;
+}
+
+.exc-filter-row .is-active {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.exc-mini-select {
+  font-size: 11px;
+  padding: 3px 6px;
+  border: 1px solid rgba(28, 25, 22, 0.22);
+  background: #fff;
+  color: var(--ink, #1c1916);
+  border-radius: 0;
+  max-width: 120px;
+}
+
+.exm__notice.is-error {
+  border-color: rgba(153, 27, 27, 0.35);
+  background: rgba(153, 27, 27, 0.07);
+  color: #7f1d1d;
+}
+
+@media (max-width: 480px) {
+  .exc-row-2 {
+    grid-template-columns: 1fr;
+  }
+  .exc-inline-venue {
+    flex-direction: column;
+  }
+}
