@@ -451,6 +451,10 @@ function normalizeSharedExhibitions(raw: unknown): ExhibitionDisplayItem[] {
       spaceId: r.spaceId,
       creationId: r.creationId,
       exhibitionType: r.exhibitionType,
+      displayKind: r.displayKind,
+      collectionTag: r.collectionTag,
+      privacy: r.privacy ?? r.privacyScope,
+      offset: r.offset,
       slotKey: r.slotKey,
       position: r.position,
       sortOrder: r.sortOrder,
@@ -460,7 +464,7 @@ function normalizeSharedExhibitions(raw: unknown): ExhibitionDisplayItem[] {
     });
     if (!ex) continue;
     /* Defense in depth: a shared link never surfaces a private exhibition. */
-    if (ex.visibility !== 'public') continue;
+    if (ex.privacy === 'private' || ex.visibility !== 'public') continue;
     const c = asRecord(r.creation);
     let creation: Creation | null = null;
     let authorLabel = EXHIBITION_AUTHOR_LABEL;
@@ -751,13 +755,18 @@ export async function pushExhibitionToCloud(
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(exhibition.id)) return { ok: false, reason: 'invalid_id' };
   if (!/^[a-zA-Z0-9_-]{1,48}$/.test(exhibition.spaceId)) return { ok: false, reason: 'invalid_id' };
 
+  const privacy = exhibition.privacy ?? (exhibition.visibility === 'private' ? 'private' : 'public');
   const payload = {
     creationId: exhibition.creationId,
     exhibitionType: exhibition.exhibitionType,
+    displayKind: exhibition.displayKind ?? exhibition.exhibitionType,
+    collectionTag: exhibition.collectionTag ?? 'my_writings',
+    privacy,
+    offset: exhibition.offset ?? { x: 0, y: 0, z: 0, rotY: 0 },
     slotKey: exhibition.slotKey,
     position: exhibition.position,
     sortOrder: exhibition.sortOrder,
-    visibility: exhibition.visibility
+    visibility: privacy === 'private' ? 'private' : 'public'
   };
 
   let res: ApiResult;
