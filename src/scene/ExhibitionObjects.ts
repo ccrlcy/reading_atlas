@@ -925,6 +925,126 @@ function buildLecternObject(creation: Creation, authorLabel: string, palette: Ex
 }
 
 /* ------------------------------------------------------------------ */
+/* PR #19 — Writing Frame & Display Table builders                     */
+/* ------------------------------------------------------------------ */
+
+function buildWritingFrameObject(
+  creation: Creation,
+  authorLabel: string,
+  palette: ExhibitPalette
+): { group: THREE.Group; materials: THREE.Material[]; textures: THREE.Texture[] } {
+  const group = new THREE.Group();
+  const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
+
+  const w = 0.56;
+  const h = 0.92;
+  const railMat = matStandard(palette.woodDark, 0.52, 0.08);
+  const brassMat = matStandard(palette.brass, 0.34, 0.8);
+  materials.push(railMat, brassMat);
+
+  // Hanging top & weighted bottom walnut/brass rails (editorial scroll panel look)
+  addBox(group, w + 0.08, 0.045, 0.036, 0, h / 2 + 0.02, 0.02, railMat, { cast: true });
+  addBox(group, w + 0.08, 0.045, 0.036, 0, -h / 2 - 0.02, 0.02, railMat, { cast: true });
+  addBox(group, w + 0.02, 0.012, 0.04, 0, h / 2 - 0.002, 0.024, brassMat, { cast: false });
+  addBox(group, w + 0.02, 0.012, 0.04, 0, -h / 2 + 0.002, 0.024, brassMat, { cast: false });
+
+  // Canvas-laid archival paper manuscript sheet
+  const c = makeCanvas(512, 832);
+  let paperMat: THREE.Material;
+  if (c) {
+    const { ctx } = c;
+    ctx.fillStyle = palette.paper;
+    ctx.fillRect(0, 0, 512, 832);
+    ctx.strokeStyle = 'rgba(130, 108, 72, 0.25)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(24, 24, 464, 784);
+    ctx.fillStyle = palette.muted;
+    ctx.font = `500 18px ${MONO_FAMILY}`;
+    ctx.fillText(kindMeta(creation.kind).labelEn.toUpperCase(), 52, 76);
+    ctx.fillStyle = palette.ink;
+    ctx.font = `600 32px ${SERIF_FAMILY}`;
+    const titleText = (creation.title || 'Untitled').slice(0, 26);
+    ctx.fillText(titleText, 52, 132);
+    ctx.strokeStyle = 'rgba(184, 138, 68, 0.55)';
+    ctx.beginPath();
+    ctx.moveTo(52, 158);
+    ctx.lineTo(180, 158);
+    ctx.stroke();
+
+    ctx.fillStyle = palette.ink;
+    ctx.font = `400 22px ${SERIF_FAMILY}`;
+    const words = (creation.body || '').replace(/\s+/g, ' ').trim();
+    const lineLen = 22;
+    let y = 216;
+    for (let i = 0; i < words.length && y < 710; i += lineLen) {
+      ctx.fillText(words.slice(i, i + lineLen), 52, y);
+      y += 38;
+    }
+
+    ctx.fillStyle = palette.muted;
+    ctx.font = `400 17px ${MONO_FAMILY}`;
+    ctx.fillText(authorLabel, 52, 768);
+
+    const tex = toTexture(c.canvas);
+    textures.push(tex);
+    paperMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, metalness: 0.0 });
+  } else {
+    paperMat = matStandard(palette.paper, 0.9, 0.0);
+  }
+  materials.push(paperMat);
+  const sheet = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.014), paperMat);
+  sheet.position.set(0, 0, 0.016);
+  sheet.receiveShadow = true;
+  sheet.castShadow = true;
+  group.add(sheet);
+
+  return { group, materials, textures };
+}
+
+function buildDisplayTableObject(
+  creation: Creation,
+  _authorLabel: string,
+  palette: ExhibitPalette
+): { group: THREE.Group; materials: THREE.Material[]; textures: THREE.Texture[] } {
+  const group = new THREE.Group();
+  const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
+
+  const woodMat = matStandard(palette.wood, 0.56, 0.05);
+  const woodDarkMat = matStandard(palette.woodDark, 0.6, 0.06);
+  const brassMat = matStandard(palette.brass, 0.34, 0.8);
+  const clothMat = matStandard(palette.cloth[0] ?? '#1E4D3B', 0.78, 0.04);
+  const paperMat = matStandard(palette.paper, 0.88, 0.0);
+  materials.push(woodMat, woodDarkMat, brassMat, clothMat, paperMat);
+
+  // Compact walnut display table (0.64 × 0.44 m, height 0.78 m)
+  addBox(group, 0.64, 0.04, 0.44, 0, 0.76, 0, woodMat, { cast: true, receive: true });
+  addBox(group, 0.56, 0.05, 0.36, 0, 0.72, 0, woodDarkMat, { cast: true });
+  for (const lx of [-0.24, 0.24]) {
+    for (const lz of [-0.15, 0.15]) {
+      addBox(group, 0.042, 0.72, 0.042, lx, 0.36, lz, woodDarkMat, { cast: true });
+    }
+  }
+  // Small brass gallery trim
+  addBox(group, 0.65, 0.01, 0.45, 0, 0.78, 0, brassMat, { cast: false });
+
+  // Curated objects resting flush on tabletop (y = 0.785)
+  const book = buildBookObject(creation, palette);
+  materials.push(...book.materials);
+  textures.push(...book.textures);
+  book.group.position.set(-0.14, 0.815, 0.02);
+  book.group.rotation.set(-Math.PI / 2, 0, -0.18);
+  group.add(book.group);
+
+  // Archival paper note card + brass plaque stand
+  addBox(group, 0.22, 0.008, 0.16, 0.15, 0.789, 0.03, paperMat, { cast: false, ry: 0.14 });
+  addBox(group, 0.18, 0.07, 0.012, 0.14, 0.82, -0.12, brassMat, { cast: false, rx: -0.3 });
+
+  return { group, materials, textures };
+}
+
+/* ------------------------------------------------------------------ */
 /* Public factory                                                      */
 /* ------------------------------------------------------------------ */
 
@@ -956,6 +1076,7 @@ export function createExhibitionObject(
       : item.exhibition.exhibitionType === 'frame'
         ? 'frame'
         : 'lectern';
+  const displayKind = item.exhibition.displayKind ?? item.exhibition.exhibitionType;
   const group = new THREE.Group();
   let materials: THREE.Material[] = [];
   let textures: THREE.Texture[] = [];
@@ -986,7 +1107,10 @@ export function createExhibitionObject(
       group.add(part.group);
     }
   } else if (type === 'frame') {
-    const part = buildFrameObject(creation, item.authorLabel, palette);
+    const part =
+      displayKind === 'writing_frame'
+        ? buildWritingFrameObject(creation, item.authorLabel, palette)
+        : buildFrameObject(creation, item.authorLabel, palette);
     materials = part.materials;
     textures = part.textures;
     const position = resolved && resolved.kind === 'frame' ? resolved.position : item.exhibition.position;
@@ -995,7 +1119,10 @@ export function createExhibitionObject(
     group.rotation.y = position.rotY;
     group.add(part.group);
   } else {
-    const part = buildLecternObject(creation, item.authorLabel, palette);
+    const part =
+      displayKind === 'display_table'
+        ? buildDisplayTableObject(creation, item.authorLabel, palette)
+        : buildLecternObject(creation, item.authorLabel, palette);
     materials = part.materials;
     textures = part.textures;
     const position = resolved && resolved.kind === 'lectern' ? resolved.position : lecternPosition(ctx.spaceType);
@@ -1004,13 +1131,24 @@ export function createExhibitionObject(
     group.add(part.group);
   }
 
+  // PR #19 — apply user move/rotate offset cleanly relative to resolved slot
+  const off = item.exhibition.offset;
+  if (off) {
+    group.position.x += off.x;
+    group.position.y += off.y;
+    group.position.z += off.z;
+    group.rotation.y += off.rotY;
+  }
+
   group.name = `exhibition_${item.exhibition.id}`;
   group.userData.exhibitionId = item.exhibition.id;
   group.userData.exhibitionType = type;
+  group.userData.displayKind = displayKind;
   group.userData.slotKey = item.exhibition.slotKey;
   group.traverse((obj) => {
     obj.userData.exhibitionId = item.exhibition.id;
     obj.userData.exhibitionType = type;
+    obj.userData.displayKind = displayKind;
   });
 
   return { group, wall, materials, textures };

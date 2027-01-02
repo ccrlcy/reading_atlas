@@ -10,7 +10,14 @@
  * a scrollable editorial column (long essays and reviews scroll smoothly).
  */
 import { kindMeta } from '../creator/types';
-import { exhibitionTypeMeta, visibilityLabelKo, type ExhibitionDisplayItem } from '../exhibition/types';
+import {
+  effectiveDisplayKind,
+  effectivePrivacy,
+  exhibitionCollectionMeta,
+  exhibitionDisplayKindMeta,
+  privacyLabelKo,
+  type ExhibitionDisplayItem
+} from '../exhibition/types';
 import type { DrawerManager, ManagedDrawer } from './drawerManager';
 
 export interface ExhibitionReaderOpenOptions {
@@ -121,13 +128,17 @@ export class ExhibitionReaderDrawer implements ManagedDrawer {
       return;
     }
     const { exhibition, creation, authorLabel } = item;
-    const typeMeta = exhibitionTypeMeta(exhibition.exhibitionType);
-    const visLabel = visibilityLabelKo(exhibition.visibility);
+    const dKind = effectiveDisplayKind(exhibition);
+    const typeMeta = exhibitionDisplayKindMeta(dKind);
+    const colMeta = exhibitionCollectionMeta(exhibition.collectionTag);
+    const privacy = effectivePrivacy(exhibition);
+    const visLabel = privacyLabelKo(privacy);
 
     if (!creation) {
       this.bodyEl.innerHTML = `
         <div class="exreader__plate">
           <span class="exreader__typebadge">${escapeHtml(typeMeta.labelKo)} 전시</span>
+          <span class="exreader__collection">${escapeHtml(colMeta.labelKo)}</span>
           <span class="exreader__vis">${escapeHtml(visLabel)}</span>
         </div>
         <h2 class="exreader__title" data-exreader-title>원본 글을 찾을 수 없습니다</h2>
@@ -153,8 +164,9 @@ export class ExhibitionReaderDrawer implements ManagedDrawer {
     this.bodyEl.innerHTML = `
       <div class="exreader__plate">
         <span class="exreader__kind" data-exreader-kind="${creation.kind}">${escapeHtml(kind.labelKo)}<em>${escapeHtml(kind.labelEn)}</em></span>
-        <span class="exreader__typebadge" data-exreader-type="${exhibition.exhibitionType}">${escapeHtml(typeMeta.labelKo)} 전시</span>
-        <span class="exreader__vis" data-exreader-vis="${exhibition.visibility}">${escapeHtml(visLabel)}</span>
+        <span class="exreader__typebadge" data-exreader-type="${dKind}">${escapeHtml(typeMeta.labelKo)} 전시</span>
+        <span class="exreader__collection">${escapeHtml(colMeta.labelKo)}</span>
+        <span class="exreader__vis" data-exreader-vis="${privacy}">${escapeHtml(visLabel)}</span>
       </div>
       <h2 class="exreader__title" data-exreader-title>${escapeHtml(creation.title || '제목 없는 글')}</h2>
       <div class="exreader__byline">

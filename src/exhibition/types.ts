@@ -20,6 +20,38 @@ export const EXHIBITION_TYPES = ['bookshelf', 'frame', 'lectern'] as const;
 export type ExhibitionType = (typeof EXHIBITION_TYPES)[number];
 export type ExhibitionVisibility = 'public' | 'private';
 
+/** PR #19 additive display kinds (mapped onto the 3 base slot types for D1 compatibility). */
+export const EXHIBITION_DISPLAY_KINDS = [
+  'bookshelf',
+  'frame',
+  'writing_frame',
+  'lectern',
+  'display_table'
+] as const;
+export type ExhibitionDisplayKind = (typeof EXHIBITION_DISPLAY_KINDS)[number];
+
+/** PR #19 3-level publication & privacy scope. */
+export const EXHIBITION_PRIVACY_SCOPES = ['private', 'visitors', 'public'] as const;
+export type ExhibitionPrivacy = (typeof EXHIBITION_PRIVACY_SCOPES)[number];
+
+/** PR #19 curated thematic exhibition collections. */
+export const EXHIBITION_COLLECTIONS = [
+  { id: 'beloved_quotes', labelKo: '내가 사랑한 문장', labelEn: 'Beloved Quotes' },
+  { id: 'reread_books', labelKo: '다시 읽고 싶은 책', labelEn: 'To Re-Read' },
+  { id: 'reading_log', labelKo: '나의 독서 기록', labelEn: 'Reading Log' },
+  { id: 'fragments', labelKo: '생각의 조각', labelEn: 'Fragments' },
+  { id: 'recommended', labelKo: '추천하고 싶은 책', labelEn: 'Recommended' },
+  { id: 'my_writings', labelKo: '직접 쓴 글', labelEn: 'My Writings' }
+] as const;
+export type ExhibitionCollectionId = (typeof EXHIBITION_COLLECTIONS)[number]['id'];
+
+export interface ExhibitionTransformOffset {
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+}
+
 export interface ExhibitionPosition {
   x: number;
   y: number;
@@ -40,6 +72,14 @@ export interface Exhibition {
   updatedAt: string;
   /** Local-only sync marker: time this exhibition was confirmed stored in D1. */
   cloudSyncedAt: string | null;
+  /** PR #19 additive visual kind (defaults to exhibitionType). */
+  displayKind?: ExhibitionDisplayKind;
+  /** PR #19 additive thematic collection id. */
+  collectionTag?: ExhibitionCollectionId;
+  /** PR #19 additive 3-tier privacy scope (defaults from visibility). */
+  privacy?: ExhibitionPrivacy;
+  /** PR #19 additive user move/rotate offset relative to resolved slot. */
+  offset?: ExhibitionTransformOffset;
 }
 
 /**
@@ -63,6 +103,52 @@ export interface ExhibitionTypeMeta {
   hint: string;
 }
 
+export interface ExhibitionDisplayKindMeta {
+  id: ExhibitionDisplayKind;
+  baseType: ExhibitionType;
+  labelKo: string;
+  labelEn: string;
+  hint: string;
+}
+
+export const EXHIBITION_DISPLAY_KIND_META: ExhibitionDisplayKindMeta[] = [
+  {
+    id: 'bookshelf',
+    baseType: 'bookshelf',
+    labelKo: '책장',
+    labelEn: 'Bookshelf Display',
+    hint: '책장 선반에 천 양장본으로 세워집니다'
+  },
+  {
+    id: 'frame',
+    baseType: 'frame',
+    labelKo: '문장 액자',
+    labelEn: 'Quote Frame',
+    hint: '월넛·황동 액자에 문장을 담아 벽면에 겁니다'
+  },
+  {
+    id: 'writing_frame',
+    baseType: 'frame',
+    labelKo: '글 전시판',
+    labelEn: 'Writing Frame',
+    hint: '긴 종이 질감의 에세이·짧은 글 전시판으로 겁니다'
+  },
+  {
+    id: 'lectern',
+    baseType: 'lectern',
+    labelKo: '독서대',
+    labelEn: 'Reading Lectern',
+    hint: '월넛·황동 독서대 위에 펼친 책·서평으로 놓입니다'
+  },
+  {
+    id: 'display_table',
+    baseType: 'lectern',
+    labelKo: '전시 테이블',
+    labelEn: 'Display Table',
+    hint: '추천 콘텐츠와 작은 수집물을 올려놓는 테이블입니다'
+  }
+];
+
 export const EXHIBITION_TYPE_META: ExhibitionTypeMeta[] = [
   {
     id: 'bookshelf',
@@ -85,7 +171,10 @@ export const EXHIBITION_TYPE_META: ExhibitionTypeMeta[] = [
 ];
 
 const TYPE_SET = new Set<string>(EXHIBITION_TYPES);
+const DISPLAY_KIND_SET = new Set<string>(EXHIBITION_DISPLAY_KINDS);
 const VISIBILITY_SET = new Set<string>(['public', 'private']);
+const PRIVACY_SET = new Set<string>(EXHIBITION_PRIVACY_SCOPES);
+const COLLECTION_SET = new Set<string>(EXHIBITION_COLLECTIONS.map((c) => c.id));
 const ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const SLOT_RE = /^[a-zA-Z0-9_-]{1,48}$/;
 
@@ -93,8 +182,32 @@ export function isExhibitionType(value: unknown): value is ExhibitionType {
   return typeof value === 'string' && TYPE_SET.has(value);
 }
 
+export function isExhibitionDisplayKind(value: unknown): value is ExhibitionDisplayKind {
+  return typeof value === 'string' && DISPLAY_KIND_SET.has(value);
+}
+
 export function isExhibitionVisibility(value: unknown): value is ExhibitionVisibility {
   return typeof value === 'string' && VISIBILITY_SET.has(value);
+}
+
+export function isExhibitionPrivacy(value: unknown): value is ExhibitionPrivacy {
+  return typeof value === 'string' && PRIVACY_SET.has(value);
+}
+
+export function isExhibitionCollectionId(value: unknown): value is ExhibitionCollectionId {
+  return typeof value === 'string' && COLLECTION_SET.has(value);
+}
+
+export function displayKindToBaseType(kind: ExhibitionDisplayKind): ExhibitionType {
+  return EXHIBITION_DISPLAY_KIND_META.find((m) => m.id === kind)?.baseType ?? 'frame';
+}
+
+export function exhibitionDisplayKindMeta(kind: ExhibitionDisplayKind): ExhibitionDisplayKindMeta {
+  return EXHIBITION_DISPLAY_KIND_META.find((m) => m.id === kind) ?? EXHIBITION_DISPLAY_KIND_META[1];
+}
+
+export function exhibitionCollectionMeta(id: ExhibitionCollectionId | undefined) {
+  return EXHIBITION_COLLECTIONS.find((c) => c.id === id) ?? EXHIBITION_COLLECTIONS[5];
 }
 
 export function exhibitionTypeMeta(type: ExhibitionType): ExhibitionTypeMeta {
@@ -103,6 +216,22 @@ export function exhibitionTypeMeta(type: ExhibitionType): ExhibitionTypeMeta {
 
 export function visibilityLabelKo(visibility: ExhibitionVisibility): string {
   return visibility === 'public' ? '공개' : '비공개';
+}
+
+export function privacyLabelKo(privacy: ExhibitionPrivacy): string {
+  if (privacy === 'private') return '비공개';
+  if (privacy === 'visitors') return '방문자 공개';
+  return '전체 공개';
+}
+
+export function effectivePrivacy(ex: Pick<Exhibition, 'visibility' | 'privacy'>): ExhibitionPrivacy {
+  if (ex.privacy && isExhibitionPrivacy(ex.privacy)) return ex.privacy;
+  return ex.visibility === 'private' ? 'private' : 'public';
+}
+
+export function effectiveDisplayKind(ex: Pick<Exhibition, 'exhibitionType' | 'displayKind'>): ExhibitionDisplayKind {
+  if (ex.displayKind && isExhibitionDisplayKind(ex.displayKind)) return ex.displayKind;
+  return ex.exhibitionType;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -149,6 +278,27 @@ export function normalizeExhibition(raw: unknown): Exhibition | null {
   const updatedAt = isoString(r.updatedAt, createdAt);
   const sortOrder =
     typeof r.sortOrder === 'number' && Number.isFinite(r.sortOrder) ? Math.max(0, Math.min(1000, Math.floor(r.sortOrder))) : 0;
+  const visibility: ExhibitionVisibility = isExhibitionVisibility(r.visibility) ? r.visibility : 'public';
+  const privacy: ExhibitionPrivacy = isExhibitionPrivacy(r.privacy)
+    ? r.privacy
+    : visibility === 'private'
+      ? 'private'
+      : 'public';
+  const displayKind: ExhibitionDisplayKind = isExhibitionDisplayKind(r.displayKind)
+    ? r.displayKind
+    : r.exhibitionType;
+  const collectionTag: ExhibitionCollectionId = isExhibitionCollectionId(r.collectionTag)
+    ? r.collectionTag
+    : 'my_writings';
+  const rawOff = asRecord(r.offset);
+  const offset: ExhibitionTransformOffset | undefined = rawOff
+    ? {
+        x: Number(finite(rawOff.x, 0, -4, 4).toFixed(3)),
+        y: Number(finite(rawOff.y, 0, -1, 2).toFixed(3)),
+        z: Number(finite(rawOff.z, 0, -4, 4).toFixed(3)),
+        rotY: Number(finite(rawOff.rotY, 0, -Math.PI * 2, Math.PI * 2).toFixed(4))
+      }
+    : undefined;
   return {
     id,
     spaceId,
@@ -157,10 +307,14 @@ export function normalizeExhibition(raw: unknown): Exhibition | null {
     slotKey,
     position: normalizeExhibitionPosition(r.position),
     sortOrder,
-    visibility: isExhibitionVisibility(r.visibility) ? r.visibility : 'public',
+    visibility,
     createdAt,
     updatedAt,
-    cloudSyncedAt: typeof r.cloudSyncedAt === 'string' ? isoString(r.cloudSyncedAt, updatedAt) : null
+    cloudSyncedAt: typeof r.cloudSyncedAt === 'string' ? isoString(r.cloudSyncedAt, updatedAt) : null,
+    displayKind,
+    collectionTag,
+    privacy,
+    offset
   };
 }
 

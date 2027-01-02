@@ -16,12 +16,21 @@
 import type { LibrarySpace, SpaceType } from '../library/LibrarySpace';
 import type { LibrarySpaceManager } from '../library/LibrarySpaceManager';
 import {
-  EXHIBITION_TYPE_META,
-  exhibitionTypeMeta,
-  isExhibitionType,
-  isExhibitionVisibility,
-  visibilityLabelKo,
+  EXHIBITION_COLLECTIONS,
+  EXHIBITION_DISPLAY_KIND_META,
+  displayKindToBaseType,
+  effectiveDisplayKind,
+  effectivePrivacy,
+  exhibitionCollectionMeta,
+  exhibitionDisplayKindMeta,
+  isExhibitionCollectionId,
+  isExhibitionDisplayKind,
+  isExhibitionPrivacy,
+  privacyLabelKo,
+  type ExhibitionCollectionId,
   type ExhibitionDisplayItem,
+  type ExhibitionDisplayKind,
+  type ExhibitionPrivacy,
   type ExhibitionType,
   type ExhibitionVisibility
 } from '../exhibition/types';
@@ -70,8 +79,11 @@ export interface ExhibitionManagerDebugState {
 interface AddDraft {
   creationId: string | null;
   exhibitionType: ExhibitionType;
+  displayKind: ExhibitionDisplayKind;
+  collectionTag: ExhibitionCollectionId;
   slotKey: string;
   visibility: ExhibitionVisibility;
+  privacy: ExhibitionPrivacy;
 }
 
 function escapeHtml(text: string): string {
@@ -108,7 +120,15 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
   private visitorView = false;
   private addOpen = false;
   private pendingDeleteId: string | null = null;
-  private draft: AddDraft = { creationId: null, exhibitionType: 'frame', slotKey: '', visibility: 'public' };
+  private draft: AddDraft = {
+    creationId: null,
+    exhibitionType: 'frame',
+    displayKind: 'frame',
+    collectionTag: 'my_writings',
+    slotKey: '',
+    visibility: 'public',
+    privacy: 'public'
+  };
   private toastTimer: number | null = null;
 
   private readonly bodyEl: HTMLElement;
@@ -166,7 +186,15 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
     this.visitorView = false;
     this.addOpen = false;
     this.pendingDeleteId = null;
-    this.draft = { creationId: null, exhibitionType: 'frame', slotKey: '', visibility: 'public' };
+    this.draft = {
+      creationId: null,
+      exhibitionType: 'frame',
+      displayKind: 'frame',
+      collectionTag: 'my_writings',
+      slotKey: '',
+      visibility: 'public',
+      privacy: 'public'
+    };
   }
 
   open(): void {
@@ -320,7 +348,10 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
 
   private renderCard(ex: ReturnType<typeof exhibitionStore.listExhibitionsForSpace>[number]): string {
     const creation = creationStore.getCreation(ex.creationId);
-    const typeMeta = exhibitionTypeMeta(ex.exhibitionType);
+    const dKind = effectiveDisplayKind(ex);
+    const typeMeta = exhibitionDisplayKindMeta(dKind);
+    const colMeta = exhibitionCollectionMeta(ex.collectionTag);
+    const privacy = effectivePrivacy(ex);
     const occupied = this.occupiedSlots(ex.id);
     const options = listSlotOptions(ex.exhibitionType, this.spaceType, this.placements());
     const slotOptions = options
@@ -335,16 +366,20 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
     const kind = creation ? kindMeta(creation.kind) : null;
     const title = creation ? creation.title : '원본 글을 찾을 수 없습니다';
     const bodyText = creation ? excerptOf(creation.body) : 'CREATOR STUDIO에서 삭제되었거나 아직 동기화되지 않은 글입니다.';
-    const isPrivate = ex.visibility === 'private';
+    const isPrivate = privacy === 'private';
+    const off = ex.offset ?? { x: 0, y: 0, z: 0, rotY: 0 };
+    const colOptions = EXHIBITION_COLLECTIONS.map(
+      (c) => `<option value="${c.id}" ${c.id === (ex.collectionTag ?? 'my_writings') ? 'selected' : ''}>${escapeHtml(c.labelKo)}</option>`
+    ).join('');
 
     return `
       <article class="exm-card${isPrivate ? ' is-private' : ''}" data-exm-card="${escapeHtml(ex.id)}" data-exhibition-id="${escapeHtml(
         ex.id
-      )}" data-visibility="${ex.visibility}" data-type="${ex.exhibitionType}">
+      )}" data-visibility="${ex.visibility}" data-privacy="${privacy}" data-type="${ex.exhibitionType}" data-display-kind="${dKind}">
         <div class="exm-card__top">
-          <span class="exm-card__type" data-exm-typebadge="${ex.exhibitionType}">${escapeHtml(typeMeta.labelKo)}</span>
-          <span class="exm-card__slot" data-exm-slotlabel>${escapeHtml(this.slotLabel(ex.slotKey, ex.exhibitionType))}</span>
-          <span class="exm-card__visbadge" data-exm-visbadge>${isPrivate ? '비공개' : '공개'}</span>
+          <span class="exm-card__type" data-exm-typebadge="${dKind}">${escapeHtml(typeMeta.labelKo)}</span>
+          <span class="exm-card__slot" data-exm-slotlabel>${escapeHtml(colMeta.labelKo)}</span>
+          <span class="exm-card__visbadge" data-exm-visbadge>${escapeHtml(privacyLabelKo(privacy))}</span>
         </div>
         <div class="exm-card__main">
           ${kind ? `<span class="exm-card__kind">${escapeHtml(kind.labelKo)}</span>` : ''}
@@ -352,17 +387,34 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
           <p class="exm-card__excerpt">${escapeHtml(bodyText)}</p>
           <div class="exm-card__meta">${
             creation ? `v${creation.currentVersion} · ${escapeHtml(fmtDate(creation.updatedAt))}` : '원본 없음'
-          } · <span data-exm-sort>${ex.sortOrder}</span>번째</div>
+          } · <span data-exm-sort>${ex.sortOrder}</span>번째 · ${escapeHtml(this.slotLabel(ex.slotKey, ex.exhibitionType))}</div>
         </div>
         <div class="exm-card__controls">
           <label class="exm-card__field">
             <span>자리</span>
             <select data-exm-card-slot="${escapeHtml(ex.id)}" aria-label="전시 자리 변경">${slotOptions}</select>
           </label>
+          <label class="exm-card__field">
+            <span>주제</span>
+            <select data-exm-card-collection="${escapeHtml(ex.id)}" aria-label="전시 주제 변경">${colOptions}</select>
+          </label>
+        </div>
+        <div class="exm-card__controls">
           <div class="exm-card__visseg" role="group" aria-label="공개 범위">
-            <button type="button" class="${!isPrivate ? 'is-active' : ''}" data-exm-card-vis="${escapeHtml(ex.id)}" data-vis="public" aria-pressed="${!isPrivate}">공개</button>
-            <button type="button" class="${isPrivate ? 'is-active' : ''}" data-exm-card-vis="${escapeHtml(ex.id)}" data-vis="private" aria-pressed="${isPrivate}">비공개</button>
+            <button type="button" class="${privacy === 'public' ? 'is-active' : ''}" data-exm-card-vis="${escapeHtml(ex.id)}" data-vis="public" aria-pressed="${privacy === 'public'}">전체 공개</button>
+            <button type="button" class="${privacy === 'visitors' ? 'is-active' : ''}" data-exm-card-vis="${escapeHtml(ex.id)}" data-vis="visitors" aria-pressed="${privacy === 'visitors'}">방문자</button>
+            <button type="button" class="${privacy === 'private' ? 'is-active' : ''}" data-exm-card-vis="${escapeHtml(ex.id)}" data-vis="private" aria-pressed="${privacy === 'private'}">비공개</button>
           </div>
+        </div>
+        <div class="exm-card__nudge" role="group" aria-label="전시물 위치 및 회전 조정">
+          <button type="button" class="exm-nudge-btn" data-exm-nudge="${escapeHtml(ex.id)}" data-dx="-0.15" data-dz="0" data-dr="0" title="왼쪽 이동">←</button>
+          <button type="button" class="exm-nudge-btn" data-exm-nudge="${escapeHtml(ex.id)}" data-dx="0.15" data-dz="0" data-dr="0" title="오른쪽 이동">→</button>
+          <button type="button" class="exm-nudge-btn" data-exm-nudge="${escapeHtml(ex.id)}" data-dx="0" data-dz="-0.15" data-dr="0" title="앞으로 이동">↑</button>
+          <button type="button" class="exm-nudge-btn" data-exm-nudge="${escapeHtml(ex.id)}" data-dx="0" data-dz="0.15" data-dr="0" title="뒤로 이동">↓</button>
+          <button type="button" class="exm-nudge-btn" data-exm-nudge="${escapeHtml(ex.id)}" data-dx="0" data-dz="0" data-dr="-0.2618" title="반시계 15° 회전">↺</button>
+          <button type="button" class="exm-nudge-btn" data-exm-nudge="${escapeHtml(ex.id)}" data-dx="0" data-dz="0" data-dr="0.2618" title="시계 15° 회전">↻</button>
+          <button type="button" class="exm-nudge-btn" data-exm-nudge-reset="${escapeHtml(ex.id)}" title="위치 초기화">초기화</button>
+          <span class="exm-nudge-readout">x:${off.x.toFixed(1)} z:${off.z.toFixed(1)} ${Math.round((off.rotY * 180) / Math.PI)}°</span>
         </div>
         <div class="exm-card__actions">
           <button class="lib-btn" type="button" data-exm-preview="${escapeHtml(ex.id)}" ${creation ? '' : 'disabled'}>미리보기</button>
@@ -386,7 +438,7 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
   private renderAddForm(creations: Creation[]): string {
     const occupied = this.occupiedSlots();
     const slots = listSlotOptions(this.draft.exhibitionType, this.spaceType, this.placements());
-    const selectedType = exhibitionTypeMeta(this.draft.exhibitionType);
+    const selectedKind = exhibitionDisplayKindMeta(this.draft.displayKind);
     const creationsHtml =
       creations.length === 0
         ? `<div class="exm__no-creations">
@@ -411,15 +463,19 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
             })
             .join('');
 
-    const typeButtons = EXHIBITION_TYPE_META.map(
+    const typeButtons = EXHIBITION_DISPLAY_KIND_META.map(
       (t) => `
-        <button class="exm-type${this.draft.exhibitionType === t.id ? ' is-active' : ''}" type="button" data-exm-pick-type="${
+        <button class="exm-type${this.draft.displayKind === t.id ? ' is-active' : ''}" type="button" data-exm-pick-kind="${
         t.id
-      }" aria-pressed="${this.draft.exhibitionType === t.id}">
+      }" aria-pressed="${this.draft.displayKind === t.id}">
           <span class="exm-type__ko">${escapeHtml(t.labelKo)}</span>
           <em class="exm-type__en">${escapeHtml(t.labelEn)}</em>
         </button>
       `
+    ).join('');
+
+    const collectionOptions = EXHIBITION_COLLECTIONS.map(
+      (c) => `<option value="${c.id}" ${this.draft.collectionTag === c.id ? 'selected' : ''}>${escapeHtml(c.labelKo)} · ${escapeHtml(c.labelEn)}</option>`
     ).join('');
 
     const slotOptions = slots
@@ -443,10 +499,14 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
         </div>
         <div class="exm__step"><span>01</span> CREATOR STUDIO 글 선택</div>
         <div class="exm__creations" data-exm-creations>${creationsHtml}</div>
-        <div class="exm__step"><span>02</span> 전시 방식</div>
+        <div class="exm__step"><span>02</span> 전시 방식 (5종)</div>
         <div class="exm-types" role="group" aria-label="전시 방식">${typeButtons}</div>
-        <p class="exm__hint" data-exm-type-hint>${escapeHtml(selectedType.hint)}</p>
-        <div class="exm__step"><span>03</span> 자리 · 위치</div>
+        <p class="exm__hint" data-exm-type-hint>${escapeHtml(selectedKind.hint)}</p>
+        <div class="exm__step"><span>03</span> 주제 컬렉션 &amp; 자리</div>
+        <label class="exm__slotline">
+          <span class="exm__slotlabel">전시 주제</span>
+          <select data-exm-collection aria-label="전시 주제">${collectionOptions}</select>
+        </label>
         <label class="exm__slotline">
           <span class="exm__slotlabel">자리 선택</span>
           <select data-exm-slot aria-label="전시 자리" ${slots.some((o) => o.available) ? '' : 'disabled'}>${slotOptions}</select>
@@ -454,12 +514,15 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
         ${anyAvailable ? '' : '<p class="exm__hint is-warn">지금 서재 배치에서는 빈 자리가 없습니다. 다른 방식을 고르거나 가구를 옮겨 보세요.</p>'}
         <div class="exm__step"><span>04</span> 공개 범위</div>
         <div class="exm__visseg" role="group" aria-label="공개 범위">
-          <button type="button" class="${this.draft.visibility === 'public' ? 'is-active' : ''}" data-exm-pick-vis="public" aria-pressed="${
-    this.draft.visibility === 'public'
-  }">공개 <em>방문자에게 보임</em></button>
-          <button type="button" class="${this.draft.visibility === 'private' ? 'is-active' : ''}" data-exm-pick-vis="private" aria-pressed="${
-    this.draft.visibility === 'private'
-  }">비공개 <em>나만 봄</em></button>
+          <button type="button" class="${this.draft.privacy === 'public' ? 'is-active' : ''}" data-exm-pick-vis="public" aria-pressed="${
+    this.draft.privacy === 'public'
+  }">전체 공개 <em>PUBLIC</em></button>
+          <button type="button" class="${this.draft.privacy === 'visitors' ? 'is-active' : ''}" data-exm-pick-vis="visitors" aria-pressed="${
+    this.draft.privacy === 'visitors'
+  }">방문자 공개 <em>VISITORS</em></button>
+          <button type="button" class="${this.draft.privacy === 'private' ? 'is-active' : ''}" data-exm-pick-vis="private" aria-pressed="${
+    this.draft.privacy === 'private'
+  }">비공개 <em>PRIVATE</em></button>
         </div>
         <div class="exm__form-actions">
           <button class="lib-btn" type="button" data-exm-add-cancel>취소</button>
@@ -509,11 +572,12 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
       this.render();
       return;
     }
-    const pickType = hit('[data-exm-pick-type]');
-    if (pickType) {
-      const next = pickType.dataset.exmPickType;
-      if (isExhibitionType(next)) {
-        this.draft.exhibitionType = next;
+    const pickKind = hit('[data-exm-pick-kind]');
+    if (pickKind) {
+      const next = pickKind.dataset.exmPickKind;
+      if (isExhibitionDisplayKind(next)) {
+        this.draft.displayKind = next;
+        this.draft.exhibitionType = displayKindToBaseType(next);
         this.draft.slotKey = '';
         this.ensureDraftSlot();
         this.render();
@@ -523,8 +587,9 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
     const pickVis = hit('[data-exm-pick-vis]');
     if (pickVis) {
       const next = pickVis.dataset.exmPickVis;
-      if (isExhibitionVisibility(next)) {
-        this.draft.visibility = next;
+      if (isExhibitionPrivacy(next)) {
+        this.draft.privacy = next;
+        this.draft.visibility = next === 'private' ? 'private' : 'public';
         this.render();
       }
       return;
@@ -537,9 +602,27 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
     if (cardVis) {
       const id = cardVis.dataset.exmCardVis ?? '';
       const vis = cardVis.dataset.vis;
-      if (id && isExhibitionVisibility(vis)) {
-        exhibitionStore.updateExhibition(id, { visibility: vis });
+      if (id && isExhibitionPrivacy(vis)) {
+        exhibitionStore.updateExhibition(id, {
+          privacy: vis,
+          visibility: vis === 'private' ? 'private' : 'public'
+        });
       }
+      return;
+    }
+    const nudgeBtn = hit('[data-exm-nudge]');
+    if (nudgeBtn) {
+      const id = nudgeBtn.dataset.exmNudge ?? '';
+      const dx = Number(nudgeBtn.dataset.dx ?? '0');
+      const dz = Number(nudgeBtn.dataset.dz ?? '0');
+      const dr = Number(nudgeBtn.dataset.dr ?? '0');
+      if (id) exhibitionStore.nudgeExhibition(id, dx, dz, dr);
+      return;
+    }
+    const resetBtn = hit('[data-exm-nudge-reset]');
+    if (resetBtn) {
+      const id = resetBtn.dataset.exmNudgeReset ?? '';
+      if (id) exhibitionStore.resetExhibitionTransform(id);
       return;
     }
     const preview = hit('[data-exm-preview]');
@@ -579,6 +662,21 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
     const target = e.target as HTMLElement | null;
     if (!target) return;
 
+    if (target.matches('select[data-exm-collection]')) {
+      const next = (target as HTMLSelectElement).value;
+      if (isExhibitionCollectionId(next)) {
+        this.draft.collectionTag = next;
+      }
+      return;
+    }
+    if (target.matches('select[data-exm-card-collection]')) {
+      const id = target.dataset.exmCardCollection ?? '';
+      const next = (target as HTMLSelectElement).value;
+      if (id && isExhibitionCollectionId(next)) {
+        exhibitionStore.updateExhibition(id, { collectionTag: next });
+      }
+      return;
+    }
     if (target.matches('select[data-exm-slot]')) {
       this.draft.slotKey = (target as HTMLSelectElement).value;
       this.render();
@@ -629,17 +727,20 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
       spaceId: this.spaceId,
       creationId: creation.id,
       exhibitionType: this.draft.exhibitionType,
+      displayKind: this.draft.displayKind,
+      collectionTag: this.draft.collectionTag,
       slotKey: slot.key,
       position: resolveExhibitionPosition(slot.key, this.spaceType, this.placements()),
       sortOrder: list.reduce((max, e) => Math.max(max, e.sortOrder + 1), 0),
-      visibility: this.draft.visibility
+      visibility: this.draft.visibility,
+      privacy: this.draft.privacy
     });
-    this.showToast(`${exhibitionTypeMeta(created.exhibitionType).labelKo}에 ‘${creation.title}’을 전시했습니다.`);
+    this.showToast(`${exhibitionDisplayKindMeta(effectiveDisplayKind(created)).labelKo}에 ‘${creation.title}’을 전시했습니다.`);
   }
 
   getDebugState(): ExhibitionManagerDebugState {
     const all = this.spaceId ? exhibitionStore.listExhibitionsForSpace(this.spaceId) : [];
-    const visible = this.visitorView ? all.filter((e) => e.visibility === 'public') : all;
+    const visible = this.visitorView ? all.filter((e) => effectivePrivacy(e) !== 'private') : all;
     return {
       open: this.openState,
       spaceId: this.spaceId,
@@ -655,10 +756,10 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
           id: ex.id,
           creationId: ex.creationId,
           exhibitionType: ex.exhibitionType,
-          typeLabel: exhibitionTypeMeta(ex.exhibitionType).labelKo,
+          typeLabel: exhibitionDisplayKindMeta(effectiveDisplayKind(ex)).labelKo,
           slotKey: ex.slotKey,
           slotLabel: this.slotLabel(ex.slotKey, ex.exhibitionType),
-          visibility: ex.visibility,
+          visibility: effectivePrivacy(ex),
           title: creation?.title ?? '',
           creationMissing: !creation
         };
@@ -667,4 +768,4 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
   }
 }
 
-export { visibilityLabelKo };
+export { privacyLabelKo };

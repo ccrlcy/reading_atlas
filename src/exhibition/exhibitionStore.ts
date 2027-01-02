@@ -15,14 +15,21 @@
 import {
   EXHIBITIONS_KEY,
   EXHIBITION_AUTHOR_LABEL,
+  isExhibitionCollectionId,
+  isExhibitionDisplayKind,
+  isExhibitionPrivacy,
   isExhibitionType,
   isExhibitionVisibility,
   normalizeExhibitionPosition,
   normalizeExhibitions,
   randomExhibitionId,
   type Exhibition,
+  type ExhibitionCollectionId,
   type ExhibitionDisplayItem,
+  type ExhibitionDisplayKind,
   type ExhibitionPosition,
+  type ExhibitionPrivacy,
+  type ExhibitionTransformOffset,
   type ExhibitionType,
   type ExhibitionVisibility
 } from './types';
@@ -37,6 +44,10 @@ export interface ExhibitionInput {
   position?: Partial<ExhibitionPosition>;
   sortOrder?: number;
   visibility?: ExhibitionVisibility;
+  displayKind?: ExhibitionDisplayKind;
+  collectionTag?: ExhibitionCollectionId;
+  privacy?: ExhibitionPrivacy;
+  offset?: Partial<ExhibitionTransformOffset>;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -47,6 +58,10 @@ export interface ExhibitionPatch {
   position?: Partial<ExhibitionPosition>;
   sortOrder?: number;
   visibility?: ExhibitionVisibility;
+  displayKind?: ExhibitionDisplayKind;
+  collectionTag?: ExhibitionCollectionId;
+  privacy?: ExhibitionPrivacy;
+  offset?: Partial<ExhibitionTransformOffset>;
 }
 
 export type ExhibitionListener = (exhibitions: Exhibition[]) => void;
@@ -137,21 +152,47 @@ export function createExhibition(input: ExhibitionInput): Exhibition {
   let id = input.id && /^[a-zA-Z0-9_-]{1,64}$/.test(input.id) ? input.id : randomExhibitionId();
   while (!input.id && ids.has(id)) id = randomExhibitionId();
   const slotKey = cleanSlotKey(input.slotKey);
+  const exhibitionType = isExhibitionType(input.exhibitionType) ? input.exhibitionType : 'frame';
+  const privacy: ExhibitionPrivacy = isExhibitionPrivacy(input.privacy)
+    ? input.privacy
+    : isExhibitionVisibility(input.visibility)
+      ? input.visibility
+      : 'public';
+  const visibility: ExhibitionVisibility = privacy === 'private' ? 'private' : 'public';
+  const displayKind: ExhibitionDisplayKind = isExhibitionDisplayKind(input.displayKind)
+    ? input.displayKind
+    : exhibitionType;
+  const collectionTag: ExhibitionCollectionId = isExhibitionCollectionId(input.collectionTag)
+    ? input.collectionTag
+    : 'my_writings';
+  const offset: ExhibitionTransformOffset = {
+    x: typeof input.offset?.x === 'number' && Number.isFinite(input.offset.x) ? Math.max(-4, Math.min(4, input.offset.x)) : 0,
+    y: typeof input.offset?.y === 'number' && Number.isFinite(input.offset.y) ? Math.max(-1, Math.min(2, input.offset.y)) : 0,
+    z: typeof input.offset?.z === 'number' && Number.isFinite(input.offset.z) ? Math.max(-4, Math.min(4, input.offset.z)) : 0,
+    rotY:
+      typeof input.offset?.rotY === 'number' && Number.isFinite(input.offset.rotY)
+        ? Math.max(-Math.PI * 2, Math.min(Math.PI * 2, input.offset.rotY))
+        : 0
+  };
   const created: Exhibition = {
     id,
     spaceId: input.spaceId,
     creationId: input.creationId,
-    exhibitionType: isExhibitionType(input.exhibitionType) ? input.exhibitionType : 'frame',
+    exhibitionType,
     slotKey,
     position: normalizeExhibitionPosition(input.position),
     sortOrder:
       typeof input.sortOrder === 'number' && Number.isFinite(input.sortOrder)
         ? Math.max(0, Math.floor(input.sortOrder))
         : list.filter((e) => e.spaceId === input.spaceId).length,
-    visibility: isExhibitionVisibility(input.visibility) ? input.visibility : 'public',
+    visibility,
     createdAt: input.createdAt ?? now,
     updatedAt: input.updatedAt ?? now,
-    cloudSyncedAt: null
+    cloudSyncedAt: null,
+    displayKind,
+    collectionTag,
+    privacy,
+    offset
   };
   persist([...list, created]);
   emit();
@@ -176,8 +217,31 @@ export function updateExhibition(id: string, patch: ExhibitionPatch): Exhibition
     patch.sortOrder !== undefined && Number.isFinite(patch.sortOrder)
       ? Math.max(0, Math.floor(patch.sortOrder))
       : current.sortOrder;
-  const visibility =
-    patch.visibility !== undefined && isExhibitionVisibility(patch.visibility) ? patch.visibility : current.visibility;
+
+  const privacy: ExhibitionPrivacy =
+    patch.privacy !== undefined && isExhibitionPrivacy(patch.privacy)
+      ? patch.privacy
+      : patch.visibility !== undefined && isExhibitionVisibility(patch.visibility)
+        ? patch.visibility
+        : current.privacy ?? current.visibility;
+  const visibility: ExhibitionVisibility = privacy === 'private' ? 'private' : 'public';
+  const displayKind: ExhibitionDisplayKind =
+    patch.displayKind !== undefined && isExhibitionDisplayKind(patch.displayKind)
+      ? patch.displayKind
+      : current.displayKind ?? exhibitionType;
+  const collectionTag: ExhibitionCollectionId =
+    patch.collectionTag !== undefined && isExhibitionCollectionId(patch.collectionTag)
+      ? patch.collectionTag
+      : current.collectionTag ?? 'my_writings';
+  const baseOff = current.offset ?? { x: 0, y: 0, z: 0, rotY: 0 };
+  const offset: ExhibitionTransformOffset = patch.offset
+    ? {
+        x: Number(Math.max(-4, Math.min(4, patch.offset.x ?? baseOff.x)).toFixed(3)),
+        y: Number(Math.max(-1, Math.min(2, patch.offset.y ?? baseOff.y)).toFixed(3)),
+        z: Number(Math.max(-4, Math.min(4, patch.offset.z ?? baseOff.z)).toFixed(3)),
+        rotY: Number(Math.max(-Math.PI * 2, Math.min(Math.PI * 2, patch.offset.rotY ?? baseOff.rotY)).toFixed(4))
+      }
+    : baseOff;
 
   const updated: Exhibition = {
     ...current,
@@ -187,13 +251,37 @@ export function updateExhibition(id: string, patch: ExhibitionPatch): Exhibition
     sortOrder,
     visibility,
     updatedAt: now,
-    cloudSyncedAt: null
+    cloudSyncedAt: null,
+    displayKind,
+    collectionTag,
+    privacy,
+    offset
   };
   const next = [...list];
   next[index] = updated;
   persist(next);
   emit();
   return updated;
+}
+
+/** Nudge an exhibit's position/rotation relative to its resolved slot. */
+export function nudgeExhibition(id: string, dx: number, dz: number, dRotY: number): Exhibition | null {
+  const current = getExhibition(id);
+  if (!current) return null;
+  const base = current.offset ?? { x: 0, y: 0, z: 0, rotY: 0 };
+  return updateExhibition(id, {
+    offset: {
+      x: base.x + dx,
+      y: base.y,
+      z: base.z + dz,
+      rotY: base.rotY + dRotY
+    }
+  });
+}
+
+/** Reset an exhibit's move/rotation offset back to its slot origin. */
+export function resetExhibitionTransform(id: string): Exhibition | null {
+  return updateExhibition(id, { offset: { x: 0, y: 0, z: 0, rotY: 0 } });
 }
 
 /** Removes only the exhibition placement. The source creation is never touched. */
