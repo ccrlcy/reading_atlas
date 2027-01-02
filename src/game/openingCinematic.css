@@ -1,0 +1,130 @@
+body.is-cinematic {
+  overflow: hidden;
+  touch-action: none;
+}
+
+/* First-visit cinematic — live 3D camera sequence, not a video overlay. */
+body.is-cinematic .chrome {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
+body.is-cinematic #ui-root {
+  pointer-events: none;
+}
+
+.opening-cinematic {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  align-items: center;
+  padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+  color: #f7f4ed;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(10, 12, 12, 0.2) 0%, transparent 34%, transparent 54%, rgba(10, 12, 12, 0.48) 100%);
+}
+
+.opening-cinematic__skip {
+  justify-self: end;
+  align-self: start;
+  min-height: 42px;
+  padding: 0 15px;
+  border: 1px solid rgba(247, 244, 237, 0.55);
+  border-radius: 2px;
+  background: rgba(18, 24, 21, 0.52);
+  color: #fffdf8;
+  font: 500 10px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  pointer-events: auto;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.opening-cinematic__skip:hover,
+.opening-cinematic__skip:focus-visible {
+  background: rgba(30, 77, 59, 0.9);
+  outline: 2px solid rgba(255, 255, 255, 0.8);
+  outline-offset: 2px;
+}
+
+.opening-cinematic__caption {
+  align-self: end;
+  justify-self: center;
+  width: min(720px, 100%);
+  padding: 0 12px clamp(38px, 8vh, 92px);
+  text-align: center;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.55);
+}
+
+.opening-cinematic__kicker {
+  margin: 0 0 15px;
+  color: #e1c18a;
+  font: 500 9px/1.5 var(--font-mono);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.opening-cinematic__title {
+  margin: 0 auto;
+  max-width: 680px;
+  color: #fffdf8;
+  font: 400 clamp(30px, 5vw, 58px)/1.12 var(--font-serif);
+  letter-spacing: -0.025em;
+}
+
+.opening-cinematic__body {
+  margin: 15px auto 0;
+  max-width: 520px;
+  color: rgba(255, 253, 248, 0.88);
+  font: 400 clamp(12px, 1.3vw, 15px)/1.75 var(--font-ko);
+  letter-spacing: 0.01em;
+}
+
+.opening-cinematic__progress-track {
+  align-self: end;
+  width: min(360px, 52vw);
+  height: 2px;
+  justify-self: center;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.opening-cinematic__progress {
+  width: 100%;
+  height: 100%;
+  background: #d7b477;
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+@media (max-width: 760px) {
+  .opening-cinematic {
+    padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+  .opening-cinematic__skip {
+    min-height: 38px;
+    padding: 0 11px;
+    font-size: 9px;
+  }
+  .opening-cinematic__caption {
+    padding-bottom: clamp(30px, 7vh, 62px);
+  }
+  .opening-cinematic__kicker {
+    margin-bottom: 11px;
+    font-size: 8px;
+  }
+  .opening-cinematic__body {
+    max-width: 330px;
+    margin-top: 11px;
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.is-cinematic .chrome { transition: none; }
+  .opening-cinematic__progress { transition: none; }
+}

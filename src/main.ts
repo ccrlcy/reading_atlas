@@ -17,6 +17,8 @@ import { VirtualJoystick } from './ui/joystick';
 import { PresenceBar } from './ui/presenceBar';
 import { LibraryAudio } from './game/audio';
 import { ExploreController, type ExploreSnapshot } from './game/movement';
+import { OpeningCinematic } from './game/openingCinematic';
+import './game/openingCinematic.css';
 import { buildPeabodyAnchors } from './game/anchors';
 import { LocalPresenceBus, PresenceHalo, type GreetingKind } from './game/social';
 import { QUOTES, countByCollection, getCollectionPosition, getQuoteById, getQuoteIndex } from './game/quotes';
@@ -110,11 +112,13 @@ let questHud!: QuestHud;
 let readerDwellSec = 0;
 let lastZoneId: string | null = null;
 let lastOrbitPreset = 'entrance';
+let openingCinematic: OpeningCinematic | null = null;
 
 const audio = new LibraryAudio();
 const presenceBus = new LocalPresenceBus();
 
 function frameUpdate(dt: number): void {
+  openingCinematic?.update(dt);
   if (explore) explore.update(dt);
   if (presenceHalo && peabody) {
     const pos = peabody.reader.group.position;
@@ -129,7 +133,7 @@ function frameUpdate(dt: number): void {
     }
     checkDestinationArrival(pos.x, pos.z);
   }
-  if (bookReader?.isOpen()) {
+  if (bookReader?.isOpen() && !openingCinematic?.isPlaying) {
     readerDwellSec += dt;
     if (readerDwellSec >= 6) {
       recordActualReading('6초 이상 차분히 독서');
@@ -835,6 +839,27 @@ explore = new ExploreController(peabody.cameraRig, peabody.reader, peabody.furni
   }
 });
 
+openingCinematic = new OpeningCinematic(peabody, {
+  onStart: () => {
+    if (explore.active) exitWalk(false);
+    drawers.close();
+    handleHideUi(false);
+  },
+  onCut: (index) => {
+    // Show the actual in-game reading and study drawers during their storyboard beats.
+    if (index === 11) bookReader.openPreviewAt(0);
+    if (index === 14) {
+      drawers.close();
+      drawers.open('study');
+    }
+    if (index === 15) drawers.close();
+  },
+  onFinish: () => {
+    if (drawers.isOpen()) drawers.close();
+  }
+});
+
+
 joystick = new VirtualJoystick(overlay.joystickRootEl, {
   onChange: (x, y) => explore.setJoystick(x, y)
 });
@@ -991,6 +1016,7 @@ void initCloudSync();
 
 interface DebugApi {
   ready: boolean;
+  openingCinematic: { play: () => boolean; skip: () => void; state: () => { playing: boolean; cut: number } };
   setPreset: (id: string, instant?: boolean) => void;
   setTheme: (mode: ThemeMode, instant?: boolean) => void;
   setQuality: (q: Quality) => void;
@@ -1129,6 +1155,11 @@ interface DebugApi {
 
 const api: DebugApi = {
   ready: false,
+  openingCinematic: {
+    play: () => openingCinematic?.play() ?? false,
+    skip: () => openingCinematic?.skip(),
+    state: () => ({ playing: openingCinematic?.isPlaying ?? false, cut: openingCinematic?.currentCut ?? 0 })
+  },
   setPreset: (id, instant = true) => applyPreset(id, instant),
   setTheme: (mode, instant = true) => applyTheme(mode, instant),
   setQuality: (q) => applyQuality(q),
@@ -1386,6 +1417,8 @@ async function reveal(): Promise<void> {
   await peabody.waitFrames(3);
   api.ready = true;
   veil.classList.remove('is-covering');
+  // Shared-room deep links go directly to the requested room.
+  if (!getRoomParam()) openingCinematic?.playIfFirstVisit();
 }
 
 void reveal();

@@ -60,6 +60,7 @@ export class BookReader implements ManagedDrawer {
   private index = 0;
   private openState = false;
   private noteDirty = false;
+  private previewOnly = false;
 
   private el: {
     close: HTMLButtonElement;
@@ -277,7 +278,8 @@ export class BookReader implements ManagedDrawer {
     this.openState = true;
     this.element.classList.add('is-open');
     this.element.setAttribute('aria-hidden', 'false');
-    this.markCurrentRead();
+    if (!this.previewOnly) this.markCurrentRead();
+    this.previewOnly = false;
     this.applyJournalState();
     this.cb.onOpenChange?.(true, this.index);
   }
@@ -299,6 +301,12 @@ export class BookReader implements ManagedDrawer {
 
   get currentQuote(): ClassicPassage {
     return QUOTES[this.index];
+  }
+
+  /** Open a passage for a non-persistent cinematic preview without marking it as read. */
+  openPreviewAt(index: number): void {
+    this.previewOnly = true;
+    this.openAt(index);
   }
 
   /** Open the sheet at a specific passage (0-based, wraps). */
