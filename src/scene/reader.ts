@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ThemeMode } from './lighting';
+import {
+  GESTURE_DURATION_S,
+  ReaderRig,
+  type ReaderGestureKind,
+  type ReaderRigDebug
+} from './readerRig';
 
 /**
  * Reading Atlas — Phase 2 · the 20s readers (v4, Mixamo-rigged GLBs).
@@ -241,6 +247,18 @@ export class ReaderCharacter {
   private animActions = new Map<string, THREE.AnimationAction>();
   private currentAction: THREE.AnimationAction | null = null;
 
+  /* ---- procedural 65-bone animation rig (readerRig.ts) ---- */
+  private rig: ReaderRig | null = null;
+  private rigWeight = 1; // 1 = procedural rig owns the skeleton, → 0 while an AnimationMixer clip drives
+  private rigYielded = false;
+  private readBlend = 0;
+  private gesture: ReaderGestureKind | null = null;
+  private gestureT = 0;
+  private debugWalk = false;
+  private debugWalkFrozen = false;
+  private debugStride = 0;
+  private readonly motionQuery: MediaQueryList | null = null;
+
   /* ---- procedural look cue (opening cinematic / scripted shots) ---- */
   private headBone: THREE.Bone | null = null;
   private readonly headRest = new THREE.Quaternion();
@@ -282,6 +300,13 @@ export class ReaderCharacter {
     this.sway.add(this.breath);
     this.group.position.set(READER_PLACEMENT.x, READER_PLACEMENT.y, READER_PLACEMENT.z);
     this.group.rotation.y = this.baseYaw;
+    try {
+      this.motionQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    } catch {
+      this.motionQuery = null;
+    }
   }
 
   get loaded(): boolean {
@@ -371,6 +396,12 @@ export class ReaderCharacter {
       const headBone = findHeadBone(prepared.model);
       this.headBone = headBone;
       this.headRest.copy(headBone ? headBone.quaternion : new THREE.Quaternion());
+
+      // Capture the Mixamo rest pose for the procedural 65-bone rig.
+      this.group.updateMatrixWorld(true);
+      this.rig = new ReaderRig(prepared.model);
+      this.rigWeight = 1;
+      this.rigYielded = false;
 
       // Measure the placed, resting character in world space.
       this.group.updateMatrixWorld(true);
@@ -539,6 +570,7 @@ export class ReaderCharacter {
     this.materials = [];
     this.shadowMeshes.length = 0;
     this.metrics.loaded = false;
+    this.rig = null;
   }
 
   /** Live idle-motion values (for verification that the breathing/sway is running). */
@@ -554,6 +586,10 @@ export class ReaderCharacter {
     cuePitch: number;
     cueBodyYaw: number;
     headCue: boolean;
+    readBlend: number;
+    procedural: number;
+    gesture: ReaderGestureKind | null;
+    gestureT: number;
   } {
     return {
       breathScaleY: Number(this.breath.scale.y.toFixed(6)),
@@ -566,13 +602,23 @@ export class ReaderCharacter {
       cueYaw: Number(this.cueYaw.toFixed(4)),
       cuePitch: Number(this.cuePitch.toFixed(4)),
       cueBodyYaw: Number(this.cueBodyYaw.toFixed(4)),
-      headCue: this.headBone !== null
+      headCue: this.headBone !== null,
+      readBlend: Number(this.readBlend.toFixed(3)),
+      procedural: Number((this.rig ? this.rigWeight : 0).toFixed(3)),
+      gesture: this.gesture,
+      gestureT: Number(this.gestureT.toFixed(2))
     };
+  }
+
+  /** Procedural rig readout (joint positions in character space, sole heights) for QA. */
+  getRigInfo(): ReaderRigDebug | null {
+    return this.rig && this.rig.ready ? this.rig.getDebug() : null;
   }
 
   /** Height of the crown of the head in world space (used by the presence halo). */
   getHeadY(): number {
-    return this.group.position.y + this.sway.position.y + this.modelHeight + 0.06;
+    const drop = this.rig && this.rig.ready && this.rigWeight > 0.001 ? this.rig.getHeadDrop() * this.rigWeight : 0;
+    return this.group.position.y + this.sway.position.y + this.modelHeight + 0.06 + drop;
   }
 
   /* ------------------------------------------------------------------ */
@@ -610,6 +656,58 @@ export class ReaderCharacter {
   }
 
   /**
+   * Play a one-shot greeting gesture (`wave` ≈ 1.8 s, `nod` ≈ 1.1 s). The rig
+   * layers it over the current pose and returns to the previous state on its own.
+   */
+  triggerGesture(kind: ReaderGestureKind): void {
+    this.gesture = kind;
+    this.gestureT = 0;
+    this.refreshPoseState();
+  }
+
+  /**
+   * QA / debug pose helper (`window.__readingAtlas.setPose`).
+   * `idle` · `sit` · `walk` · `read` force the matching pose (walk plays an
+   * in-place stride cycle, or holds a fixed `phase` in radians when given);
+   * `wave` / `nod` fire the one-shot gesture; `null` releases the debug state.
+   */
+  setPose(state: ReaderPoseState | null, phase?: number): void {
+    if (state === 'wave' || state === 'nod') {
+      this.triggerGesture(state);
+      return;
+    }
+    this.debugWalk = false;
+    this.debugWalkFrozen = false;
+    switch (state) {
+      case null:
+        this.refreshPoseState();
+        return;
+      case 'idle':
+        this.reading = false;
+        this.seatedTarget = false;
+        break;
+      case 'walk':
+        this.reading = false;
+        this.seatedTarget = false;
+        this.debugWalk = true;
+        if (phase !== undefined) {
+          this.debugStride = phase;
+          this.debugWalkFrozen = true;
+        }
+        break;
+      case 'sit':
+        this.reading = false;
+        this.seatedTarget = true;
+        this.seatHeight = 0.45;
+        break;
+      case 'read':
+        this.reading = true;
+        break;
+    }
+    this.refreshPoseState();
+  }
+
+  /**
    * Set (or clear) a subtle procedural look cue for scripted scenes. `instant`
    * snaps the cue instead of easing toward it.
    */
@@ -619,8 +717,11 @@ export class ReaderCharacter {
       this.cueYaw = this.lookCueTarget.yaw ?? 0;
       this.cuePitch = this.lookCueTarget.pitch ?? 0;
       this.cueBodyYaw = this.lookCueTarget.bodyYaw ?? 0;
-      // Clearing the cue immediately restores the rest head pose.
-      if (!cue && this.headBone && !this.animMixer) this.headBone.quaternion.copy(this.headRest);
+      // Clearing the cue immediately restores the rest head pose (the procedural
+      // rig re-applies its own head pose on the very next frame).
+      if (!cue && this.headBone && !this.animMixer && !(this.rig && this.rigWeight > 0.5)) {
+        this.headBone.quaternion.copy(this.headRest);
+      }
     }
   }
 
@@ -639,14 +740,19 @@ export class ReaderCharacter {
     return () => this.poseListeners.delete(listener);
   }
 
-  private refreshPoseState(): void {
-    const next: ReaderPoseState = this.reading
+  private baseState(): ReaderPoseState {
+    return this.reading
       ? 'read'
-      : this.walkTarget
+      : this.walkTarget || this.debugWalk
         ? 'walk'
         : this.seatedTarget
           ? 'sit'
           : 'idle';
+  }
+
+  private refreshPoseState(): void {
+    // A one-shot gesture reports itself as the active state while it plays.
+    const next: ReaderPoseState = this.gesture ?? this.baseState();
     if (next === this.poseState) return;
     this.poseState = next;
     this.applyClipForState(next, false);
@@ -679,24 +785,61 @@ export class ReaderCharacter {
     if (!this.model) return;
     if (this.animMixer) this.animMixer.update(dt);
 
+    // One-shot gesture timer (wave ≈ 1.8 s · nod ≈ 1.1 s) — auto-returns to the base state.
+    if (this.gesture) {
+      this.gestureT += dt;
+      if (this.gestureT >= GESTURE_DURATION_S[this.gesture]) {
+        this.gesture = null;
+        this.gestureT = 0;
+        this.refreshPoseState();
+      }
+    }
+
     const blend = 1 - Math.exp(-8 * dt);
-    this.walkBlend += ((this.walkTarget ? 1 : 0) - this.walkBlend) * blend;
+    const wantWalk = this.walkTarget || this.debugWalk;
+    this.walkBlend += ((wantWalk ? 1 : 0) - this.walkBlend) * blend;
     this.seatBlend += ((this.seatedTarget ? 1 : 0) - this.seatBlend) * (1 - Math.exp(-6 * dt));
+    this.readBlend += ((this.reading ? 1 : 0) - this.readBlend) * (1 - Math.exp(-7 * dt));
+
+    // Procedural rig weight: fades to 0 while a real AnimationClip drives the
+    // skeleton through `attachAnimationMixer()`, and back to 1 when it stops.
+    const rigReady = !!(this.rig && this.rig.ready);
+    const mixerDriving = !!(this.animMixer && this.currentAction);
+    if (rigReady) {
+      this.rigWeight += ((mixerDriving ? 0 : 1) - this.rigWeight) * (1 - Math.exp(-7 * dt));
+      if (mixerDriving && this.rigWeight < 0.02) {
+        if (!this.rigYielded) {
+          this.rig!.resetToRest();
+          this.rigYielded = true;
+        }
+        this.rigWeight = 0;
+      } else {
+        this.rigYielded = false;
+      }
+    } else {
+      this.rigWeight = 0;
+    }
+    const rigW = rigReady ? this.rigWeight : 0;
+    const legacy = 1 - rigW; // legacy whole-body approximations hand over to the rig
+
+    // In-place stride phase for the QA `setPose('walk')` override (or a fixed phase when frozen).
+    const stridePhase = this.walkTarget ? this.stridePhase : this.debugWalk ? this.debugStride : this.stridePhase;
+    if (this.debugWalk && !this.walkTarget && !this.debugWalkFrozen) this.debugStride += dt * 4.4 * 1.15;
 
     const w = (Math.PI * 2) / BREATH_PERIOD_S;
     // ±0.4 % vertical breathing, growing upward from the soles (origin y = 0).
-    this.breath.scale.y = 1 + BREATH_AMPLITUDE * Math.sin(w * elapsed) * (1 - 0.45 * this.seatBlend);
+    this.breath.scale.y = 1 + BREATH_AMPLITUDE * Math.sin(w * elapsed) * (1 - 0.45 * this.seatBlend) * legacy;
 
     // Idle: faint weight shift + slow glance drift.
     const idleSwayX = SWAY_AMPLITUDE_X * Math.sin((Math.PI * 2 * elapsed) / SWAY_PERIOD_X_S + 0.6);
     const idleSwayZ = SWAY_AMPLITUDE_Z * Math.sin((Math.PI * 2 * elapsed) / SWAY_PERIOD_Z_S);
-    // Walk: gentle vertical bob + stride lean toward the leading side.
-    const stride = Math.sin(this.stridePhase);
-    const bob = Math.abs(Math.sin(this.stridePhase)) * 0.016 * this.walkBlend;
-    this.sway.position.y = bob;
+    // Walk: gentle vertical bob + stride lean (legacy — the rig animates the gait itself).
+    const stride = Math.sin(stridePhase);
+    const bob = Math.abs(Math.sin(stridePhase)) * 0.016 * this.walkBlend;
+    this.sway.position.y = bob * legacy;
     this.sway.rotation.x =
-      idleSwayX * (1 - this.walkBlend) + 0.056 * this.walkBlend + 0.05 * this.seatBlend * (1 - this.walkBlend);
-    this.sway.rotation.z = idleSwayZ * (1 - this.walkBlend) + stride * 0.034 * this.walkBlend + 0.018 * this.seatBlend;
+      idleSwayX * (1 - this.walkBlend) + (0.056 * this.walkBlend + 0.05 * this.seatBlend * (1 - this.walkBlend)) * legacy;
+    this.sway.rotation.z = idleSwayZ * (1 - this.walkBlend) + (stride * 0.034 * this.walkBlend + 0.018 * this.seatBlend) * legacy;
 
     // Scripted look cue eases toward its target (then back to neutral when cleared).
     const cueBlend = 1 - Math.exp(-5 * dt);
@@ -711,12 +854,30 @@ export class ReaderCharacter {
       gaze * Math.sin((Math.PI * 2 * elapsed) / GAZE_PERIOD_S) +
       this.cueBodyYaw;
 
-    // Procedural head cue on the rigged Head bone. Skipped whenever an
+    // Procedural 65-bone animation rig (idle · walk · sit · read · wave · nod).
+    // Runs before the look cue so scripted cinematic cues layer on top of it.
+    if (rigReady && rigW > 0.001) {
+      this.rig!.update({
+        time: elapsed,
+        reducedMotion: this.motionQuery?.matches ?? false,
+        walkBlend: this.walkBlend,
+        seatBlend: this.seatBlend,
+        readBlend: this.readBlend,
+        seatHeight: this.seatHeight,
+        stridePhase,
+        gesture: this.gesture,
+        gestureT: this.gestureT,
+        weight: rigW
+      });
+    }
+
+    // Procedural head cue on the rigged Head bone, layered over the rig's own
+    // head pose (or the rest pose when the rig is yielded). Skipped whenever an
     // AnimationMixer is attached so future clips keep full ownership of the rig.
     if (this.headBone && !this.animMixer) {
       const head = this.headBone;
       const parent = head.parent;
-      head.quaternion.copy(this.headRest);
+      if (rigW < 0.999) head.quaternion.copy(this.headRest);
       if (parent && (Math.abs(this.cueYaw) > 1e-4 || Math.abs(this.cuePitch) > 1e-4)) {
         this.group.getWorldQuaternion(this.tmpGroupQ);
         parent.getWorldQuaternion(this.tmpParentQ).invert();
@@ -730,9 +891,10 @@ export class ReaderCharacter {
       }
     }
 
-    // Seated approximation for the static mesh: sink the figure so the hips meet the 0.45 m seat.
+    // Legacy seated approximation (sink the whole mesh) is only used when the
+    // procedural rig is yielded; the rig lowers the pelvis itself.
     const sink = (SEAT_SINK_M - (this.seatHeight - 0.45)) * (this.modelHeight / READER_HEIGHT);
-    this.group.position.y = -sink * this.seatBlend;
+    this.group.position.y = -sink * this.seatBlend * legacy;
   }
 
   setTheme(mode: ThemeMode, _instant = false): void {
