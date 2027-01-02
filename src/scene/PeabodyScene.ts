@@ -11,6 +11,8 @@ import { createMaterials } from './materials';
 import { PostFX } from './postfx';
 import { ReaderCharacter, type ReaderMetrics } from './reader';
 import { createFloorReflection, type FloorReflection } from './reflection';
+import { DiscoveryObjects } from './DiscoveryObjects';
+import { loadExploration } from '../exploration/explorationStore';
 
 export type Quality = 'high' | 'standard';
 
@@ -35,6 +37,7 @@ export class PeabodyScene {
   private canvas: HTMLCanvasElement;
   private books: BooksResult;
   readonly furniture: FurnitureResult;
+  readonly discoveries: DiscoveryObjects;
   private godrays: GodrayResult;
   private dust: DustResult;
   private lampHalos: HaloResult;
@@ -105,6 +108,10 @@ export class PeabodyScene {
     scene.add(this.furniture.group);
     this.castShadowMeshes.push(...this.furniture.castShadowMeshes);
     this.receiveShadowMeshes.push(...this.furniture.receiveShadowMeshes);
+
+    const initialDiscovered = Object.keys(loadExploration().discoveries);
+    this.discoveries = new DiscoveryObjects(initialDiscovered);
+    scene.add(this.discoveries.group);
 
     /* ---------------- Phase 2 · v4 rigged reader character ------------- */
     // Loaded asynchronously (2.9–3.6 MB rigged GLB, the active M/F avatar); the
@@ -297,6 +304,7 @@ export class PeabodyScene {
     this.cameraRig.update(dt);
     this.lighting.update(dt);
     this.reader.update(dt, this.elapsed);
+    this.discoveries.update(dt);
     this.updatePointScale();
     this.renderer.info.reset();
     this.postfx.render(this.scene, this.camera, this.renderer);
@@ -377,6 +385,7 @@ export class PeabodyScene {
     this.stop();
     window.removeEventListener('resize', this.resizeHandler);
     window.removeEventListener('orientationchange', this.resizeHandler);
+    this.discoveries.dispose();
     this.renderer.dispose();
   }
 }

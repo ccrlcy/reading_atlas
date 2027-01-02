@@ -22,6 +22,23 @@ import { LocalPresenceBus, PresenceHalo, type GreetingKind } from './game/social
 import { QUOTES, countByCollection, getCollectionPosition, getQuoteById, getQuoteIndex } from './game/quotes';
 import * as journal from './game/journal';
 import * as creationStore from './creator/creationStore';
+import { QuestHud } from './ui/questHud';
+import { DiscoveryCard } from './ui/discoveryCard';
+import { ExplorationMap } from './ui/explorationMap';
+import { detectZoneAt } from './exploration/catalog';
+import {
+  checkDestinationArrival,
+  getExplorationSummary,
+  loadExploration,
+  pullExplorationFromCloud,
+  recordActualReading,
+  recordDiscovery,
+  recordSeatedAtReadingChair,
+  recordShelfBrowse,
+  recordZoneVisit,
+  setMapDestination,
+  subscribeExploration
+} from './exploration/explorationStore';
 import { SPACE_THEMES, type LibrarySpace, type SpaceVisibility } from './library/LibrarySpace';
 import { LibrarySpaceManager } from './library/LibrarySpaceManager';
 import { FurnitureEditor } from './library/FurnitureEditor';
@@ -87,6 +104,11 @@ let atlasDrawer!: AtlasDrawer;
 let presenceBar!: PresenceBar;
 let presenceHalo!: PresenceHalo;
 let joystick!: VirtualJoystick;
+let discoveryCard!: DiscoveryCard;
+let explorationMap!: ExplorationMap;
+let questHud!: QuestHud;
+let readerDwellSec = 0;
+let lastZoneId: string | null = null;
 let lastOrbitPreset = 'entrance';
 
 const audio = new LibraryAudio();
@@ -97,6 +119,23 @@ function frameUpdate(dt: number): void {
   if (presenceHalo && peabody) {
     const pos = peabody.reader.group.position;
     presenceHalo.update(dt, pos.x, pos.z, peabody.reader.getHeadY());
+  }
+  if (explore?.active && peabody) {
+    const pos = peabody.reader.group.position;
+    const zone = detectZoneAt(pos.x, pos.z);
+    if (zone && zone.id !== lastZoneId) {
+      lastZoneId = zone.id;
+      recordZoneVisit(zone.id, zone.labelKo);
+    }
+    checkDestinationArrival(pos.x, pos.z);
+  }
+  if (bookReader?.isOpen()) {
+    readerDwellSec += dt;
+    if (readerDwellSec >= 6) {
+      recordActualReading('6초 이상 차분히 독서');
+    }
+  } else {
+    readerDwellSec = 0;
   }
 }
 
@@ -738,6 +777,31 @@ drawers.register(shelfPicker);
 drawers.register(atlasDrawer);
 drawers.register(libraryDrawer);
 
+discoveryCard = new DiscoveryCard(uiRoot, drawers, {
+  onOpenStudy: () => drawers.open('study'),
+  onOpenQuote: (quoteId) => {
+    const idx = getQuoteIndex(quoteId);
+    if (idx >= 0) bookReader.openAt(idx);
+  }
+});
+explorationMap = new ExplorationMap(uiRoot, drawers, () => {
+  const pos = peabody.reader.group.position;
+  return { x: pos.x, z: pos.z, yaw: peabody.reader.group.rotation.y };
+});
+drawers.register(discoveryCard);
+drawers.register(explorationMap);
+
+questHud = new QuestHud(uiRoot, {
+  onOpenMap: () => drawers.toggle('map'),
+  onOpenStudy: () => drawers.open('study')
+});
+
+subscribeExploration((state) => {
+  peabody.discoveries.syncDiscovered(Object.keys(state.discoveries));
+});
+void pullExplorationFromCloud();
+void questHud;
+
 drawers.subscribe((id) => {
   overlay.setActiveDrawer(id);
   overlay.setPrompt(null);
@@ -877,6 +941,7 @@ function handlePrompt(): void {
   switch (anchor.kind) {
     case 'seat':
       explore.sitAt(anchor);
+      recordSeatedAtReadingChair();
       bookReader.openAt(bookReader.currentIndex);
       break;
     case 'reading_spot':
@@ -886,7 +951,12 @@ function handlePrompt(): void {
     case 'bookshelf':
       // Bookshelf interaction opens the Shelf Collection / Book Picker overlay.
       explore.faceAnchor(anchor);
+      recordShelfBrowse();
       shelfPicker.openWith({ collection: 'all', status: 'recommend' });
+      break;
+    case 'discovery':
+      explore.faceAnchor(anchor);
+      discoveryCard.openDiscovery(anchor.id);
       break;
     case 'portal':
       explore.faceAnchor(anchor);
@@ -1046,6 +1116,15 @@ interface DebugApi {
     closeReader: () => void;
   };
   isTouch: boolean;
+  exploration: {
+    state: () => ReturnType<typeof loadExploration>;
+    summary: () => ReturnType<typeof getExplorationSummary>;
+    discover: (id: string) => ReturnType<typeof recordDiscovery>;
+    openDiscovery: (id: string) => boolean;
+    setDestination: (dest: { id: string; label: string; labelKo: string; x: number; z: number } | null) => void;
+    openMap: () => void;
+    closeDrawer: () => void;
+  };
 }
 
 const api: DebugApi = {
@@ -1283,7 +1362,16 @@ const api: DebugApi = {
       spaceManager.createSpace({ type: 'room', name, visibility }).space.id,
     deleteSpace: (spaceId) => spaceManager.deleteSpace(spaceId)
   },
-  isTouch
+  isTouch,
+  exploration: {
+    state: () => loadExploration(),
+    summary: () => getExplorationSummary(),
+    discover: (id) => recordDiscovery(id),
+    openDiscovery: (id) => discoveryCard.openDiscovery(id),
+    setDestination: (dest) => setMapDestination(dest),
+    openMap: () => drawers.open('map'),
+    closeDrawer: () => drawers.close()
+  }
 };
 
 (window as unknown as { __readingAtlas: DebugApi }).__readingAtlas = api;
