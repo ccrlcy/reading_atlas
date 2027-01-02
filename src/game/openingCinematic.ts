@@ -83,6 +83,9 @@ export class OpeningCinematic {
     if (event.key === 'Escape') {
       event.preventDefault();
       this.skip();
+    } else if (event.key === 'Tab') {
+      event.preventDefault();
+      this.skipButton.focus({ preventScroll: true });
     }
   };
 
