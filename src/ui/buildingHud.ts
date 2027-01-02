@@ -204,6 +204,7 @@ export class BuildingHud {
   }
 
   dispose(): void {
+    this.joystick.dispose();
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     this.root.remove();
   }

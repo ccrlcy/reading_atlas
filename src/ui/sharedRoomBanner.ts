@@ -139,6 +139,7 @@ export class SharedRoomBanner {
   dispose(): void {
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     this.toastTimer = null;
+    this.joystick?.dispose();
     this.joystick = null;
     this.root.remove();
   }

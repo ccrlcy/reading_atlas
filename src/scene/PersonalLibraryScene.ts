@@ -370,7 +370,10 @@ export class PersonalLibraryScene {
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.08;
+    this.controls.dampingFactor = 0.07;
+    /* PR #16 — calm, consistent touch/mouse orbit feel (was default 1.0). */
+    this.controls.rotateSpeed = 0.45;
+    this.controls.zoomSpeed = 0.7;
     this.controls.target.set(0, 0.9, 0);
     this.controls.minDistance = 2.6;
     this.controls.maxDistance = space.type === 'room' ? 10.5 : 14.5;
@@ -411,8 +414,8 @@ export class PersonalLibraryScene {
       this.character.debugTeleport(sp.x, sp.z, sp.yaw);
       this.character.setCameraAngles(
         sp.camYaw ?? sp.yaw ?? Math.PI,
-        sp.camPitch ?? 0.28,
-        sp.camDistance ?? 3.6
+        sp.camPitch ?? 0.3,
+        sp.camDistance ?? 4.4
       );
     }
 

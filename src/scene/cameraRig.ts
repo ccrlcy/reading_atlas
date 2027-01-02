@@ -191,10 +191,11 @@ export class CameraRig {
   }
 
   /** Damped third-person follow frame; clamps to the atrium envelope & floor. */
-  updateFollow(desiredPos: THREE.Vector3, desiredTarget: THREE.Vector3, dt: number, fov = 55): void {
+  updateFollow(desiredPos: THREE.Vector3, desiredTarget: THREE.Vector3, dt: number, fov = 58): void {
     if (!this.followMode) return;
-    const kp = 1 - Math.exp(-3.4 * dt);
-    const kt = 1 - Math.exp(-5.2 * dt);
+    // PR #16: calmer position/target follow (was 3.4 / 5.2) so the view settles gently.
+    const kp = 1 - Math.exp(-3.0 * dt);
+    const kt = 1 - Math.exp(-4.6 * dt);
     this.followFov = fov;
     this.followPos.lerp(desiredPos, kp);
     this.followTarget.lerp(desiredTarget, kt);

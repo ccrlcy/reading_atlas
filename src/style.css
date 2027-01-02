@@ -1224,15 +1224,21 @@ body.is-walking #scene {
   display: grid;
   place-items: center;
   touch-action: none;
+  will-change: transform;
+  /* PR #16 — floating stick: the ring glides back to its dock when released. */
+  transition: transform 0.2s cubic-bezier(0.22, 0.8, 0.24, 1), border-color 0.18s ease;
 }
 
 .joystick__base.is-active {
   border-color: var(--brass);
+  background: rgba(var(--canvas-rgb), 0.56);
+  box-shadow: 0 0 0 1px rgba(184, 138, 68, 0.18), 0 6px 22px rgba(15, 14, 12, 0.16);
+  transition: none;
 }
 
 .joystick__thumb {
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: 1px solid var(--accent);
   background: var(--accent);
@@ -1243,6 +1249,14 @@ body.is-walking #scene {
 
 .joystick__base.is-active .joystick__thumb {
   transition: none;
+}
+
+.joystick.is-active .joystick__label {
+  opacity: 0;
+}
+
+.joystick__label {
+  transition: opacity 0.18s ease;
 }
 
 .joystick__tick {
@@ -3504,6 +3518,8 @@ body.is-walking #scene {
   .sheet,
   .prompt-chip,
   .bookreader__page.is-turning,
+  .joystick__base,
+  .joystick__label,
   .joystick__thumb {
     transition: none;
     animation: none;

@@ -161,7 +161,7 @@ export function getRoomEntryView(spaceType: 'standalone' | 'room', bounds: RoomB
       yaw: Math.PI / 2,
       camYaw: Math.PI,
       camPitch: 0.3,
-      camDistance: 3.6
+      camDistance: 4.4
     };
   }
   return {
@@ -169,7 +169,7 @@ export function getRoomEntryView(spaceType: 'standalone' | 'room', bounds: RoomB
     z: bounds.halfDepth * 0.42,
     yaw: Math.PI,
     camYaw: Math.PI,
-    camPitch: 0.28,
-    camDistance: 3.6
+    camPitch: 0.3,
+    camDistance: 4.4
   };
 }
