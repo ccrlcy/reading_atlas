@@ -16,6 +16,19 @@ import { isSeatedCharacterState, type CharacterState } from './CharacterState';
 export const LIBRARY_WALK_SPEED = 1.45;
 export const LIBRARY_PLAYER_RADIUS = 0.27;
 
+/* PR #16 — calm, cohesive third-person camera shared by rooms & the shared building. */
+export const CAMERA_PITCH_MIN = 0.18;
+export const CAMERA_PITCH_MAX = 0.72;
+export const CAMERA_PITCH_DEFAULT = 0.3;
+export const CAMERA_DISTANCE_DEFAULT = 4.4;
+export const CAMERA_DISTANCE_SEATED = 3.3;
+const CAMERA_YAW_PER_PX = 0.0042;
+const CAMERA_PITCH_PER_PX = 0.003;
+const CAMERA_ANGLE_LAMBDA = 14;
+const CAMERA_FOLLOW_LAMBDA = 7;
+/** Touch starts on the right half rotate the camera; the lower-left is the joystick. */
+const DRAG_RIGHT_HALF_RATIO = 0.5;
+
 const MOVE_KEYS = new Set([
   'KeyW',
   'KeyA',
@@ -120,8 +133,10 @@ export class CharacterController {
   private stridePhase = 0;
 
   private camYaw = Math.PI;
-  private camPitch = 0.28;
-  private camDistance = 3.6;
+  private camYawTarget = Math.PI;
+  private camPitch = CAMERA_PITCH_DEFAULT;
+  private camPitchTarget = CAMERA_PITCH_DEFAULT;
+  private camDistance = CAMERA_DISTANCE_DEFAULT;
   private readonly camPos = new THREE.Vector3();
   private readonly camTarget = new THREE.Vector3();
   private readonly desiredCamPos = new THREE.Vector3();
@@ -181,6 +196,8 @@ export class CharacterController {
       this.snapCamera();
       this.recomputePrompt(true);
     } else {
+      this.camYawTarget = this.camYaw;
+      this.camPitchTarget = this.camPitch;
       this.vx = 0;
       this.vz = 0;
       this.reader.setLocomotion({ moving: false, speed: 0, stridePhase: this.stridePhase });
@@ -239,6 +256,7 @@ export class CharacterController {
       this.yaw = yaw;
       this.targetYaw = yaw;
       this.camYaw = yaw;
+      this.camYawTarget = yaw;
     }
     this.reader.group.position.x = this.px;
     this.reader.group.position.z = this.pz;
@@ -247,9 +265,11 @@ export class CharacterController {
     this.recomputePrompt(true);
   }
 
-  setCameraAngles(camYaw: number, camPitch = 0.28, camDistance = 3.6): void {
+  setCameraAngles(camYaw: number, camPitch = CAMERA_PITCH_DEFAULT, camDistance = CAMERA_DISTANCE_DEFAULT): void {
     this.camYaw = camYaw;
-    this.camPitch = Math.max(-0.08, Math.min(1.02, camPitch));
+    this.camYawTarget = camYaw;
+    this.camPitch = Math.max(CAMERA_PITCH_MIN, Math.min(CAMERA_PITCH_MAX, camPitch));
+    this.camPitchTarget = this.camPitch;
     this.camDistance = Math.max(2.1, Math.min(6.4, camDistance));
     this.snapCamera();
   }
@@ -440,16 +460,18 @@ export class CharacterController {
   }
 
   private snapCamera(): void {
+    const seated = isSeatedCharacterState(this.state);
+    const dist = seated ? CAMERA_DISTANCE_SEATED : this.camDistance;
     const backX = Math.sin(this.camYaw) * Math.cos(this.camPitch);
     const backZ = Math.cos(this.camYaw) * Math.cos(this.camPitch);
     const upY = Math.sin(this.camPitch);
-    const lookY = isSeatedCharacterState(this.state) ? 0.95 : 1.18;
+    const lookY = seated ? 0.95 : 1.18;
 
     this.camTarget.set(this.px, lookY, this.pz);
     this.camPos.set(
-      this.px - backX * this.camDistance,
-      lookY + 0.35 + upY * this.camDistance,
-      this.pz - backZ * this.camDistance
+      this.px - backX * dist,
+      lookY + 0.3 + upY * dist,
+      this.pz - backZ * dist
     );
     this.clampCameraPos(this.camPos);
     this.camera.position.copy(this.camPos);
@@ -552,21 +574,29 @@ export class CharacterController {
 
     this.recomputePrompt();
 
+    // PR #16 — camera yaw / pitch only move from a manual drag; ease toward the
+    // dragged target so the view glides calmly (walking never spins the camera).
+    const angleK = 1 - Math.exp(-CAMERA_ANGLE_LAMBDA * dt);
+    this.camYaw += angleDelta(this.camYaw, this.camYawTarget) * angleK;
+    this.camPitch += (this.camPitchTarget - this.camPitch) * angleK;
+
     // Third-person follow camera update
+    const seated = isSeatedCharacterState(this.state);
+    const dist = seated ? CAMERA_DISTANCE_SEATED : this.camDistance;
     const backX = Math.sin(this.camYaw) * Math.cos(this.camPitch);
     const backZ = Math.cos(this.camYaw) * Math.cos(this.camPitch);
     const upY = Math.sin(this.camPitch);
-    const lookY = isSeatedCharacterState(this.state) ? 0.95 : 1.18;
+    const lookY = seated ? 0.95 : 1.18;
 
     this.desiredCamTarget.set(this.px, lookY, this.pz);
     this.desiredCamPos.set(
-      this.px - backX * this.camDistance,
-      lookY + 0.35 + upY * this.camDistance,
-      this.pz - backZ * this.camDistance
+      this.px - backX * dist,
+      lookY + 0.3 + upY * dist,
+      this.pz - backZ * dist
     );
     this.clampCameraPos(this.desiredCamPos);
 
-    const camLerp = 1 - Math.exp(-9 * dt);
+    const camLerp = 1 - Math.exp(-CAMERA_FOLLOW_LAMBDA * dt);
     this.camPos.lerp(this.desiredCamPos, camLerp);
     this.camTarget.lerp(this.desiredCamTarget, camLerp);
     this.camera.position.copy(this.camPos);
@@ -595,6 +625,13 @@ export class CharacterController {
 
   private onPointerDown = (e: PointerEvent): void => {
     if (!this.enabled) return;
+    if (e.pointerType === 'mouse') {
+      if (e.button !== 0) return;
+    } else {
+      // Touch: only the right half rotates the camera; the lower-left zone belongs to the joystick.
+      const rect = this.canvas.getBoundingClientRect();
+      if (e.clientX - rect.left < rect.width * DRAG_RIGHT_HALF_RATIO) return;
+    }
     if (this.dragPointerId !== null) return;
     this.dragPointerId = e.pointerId;
     this.lastPointerX = e.clientX;
@@ -607,8 +644,11 @@ export class CharacterController {
     const dy = e.clientY - this.lastPointerY;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
-    this.camYaw -= dx * 0.0055;
-    this.camPitch = Math.max(-0.08, Math.min(1.02, this.camPitch + dy * 0.0042));
+    this.camYawTarget -= dx * CAMERA_YAW_PER_PX;
+    this.camPitchTarget = Math.max(
+      CAMERA_PITCH_MIN,
+      Math.min(CAMERA_PITCH_MAX, this.camPitchTarget + dy * CAMERA_PITCH_PER_PX)
+    );
   };
 
   private onPointerUp = (e: PointerEvent): void => {

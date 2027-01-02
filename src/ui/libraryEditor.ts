@@ -377,6 +377,7 @@ export class LibraryEditorUI {
 
   dispose(): void {
     this.unsubEditor?.();
+    this.joystick.dispose();
     if (this.toastTimer) window.clearTimeout(this.toastTimer);
     this.root.remove();
   }

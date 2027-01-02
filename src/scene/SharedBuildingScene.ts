@@ -60,6 +60,8 @@ export interface SharedBuildingSceneState {
   z: number;
   yaw: number;
   camYaw: number;
+  camPitch: number;
+  camDistance: number;
   prompt: string | null;
   focus: {
     slotIndex: number;
@@ -510,7 +512,7 @@ export class SharedBuildingScene {
     for (const d of this.doors) d.closeCue();
     const sp = this.layout.spawn;
     this.character.debugTeleport(sp.x, sp.z, sp.yaw);
-    this.character.setCameraAngles(sp.camYaw, 0.26, 3.8);
+    this.character.setCameraAngles(sp.camYaw, 0.3, 4.4);
     this.character.setEnabled(true);
     this.forceRefresh();
   }
@@ -525,7 +527,7 @@ export class SharedBuildingScene {
       return;
     }
     this.character.debugTeleport(slot.approachX, slot.approachZ, slot.returnYaw);
-    this.character.setCameraAngles(slot.returnCamYaw, 0.26, 3.4);
+    this.character.setCameraAngles(slot.returnCamYaw, 0.3, 4.4);
     this.character.setEnabled(true);
     this.forceRefresh();
   }
@@ -682,6 +684,8 @@ export class SharedBuildingScene {
       z: c.z,
       yaw: c.yaw,
       camYaw: c.camYaw,
+      camPitch: c.camPitch,
+      camDistance: c.camDistance,
       prompt: c.prompt,
       focus: focus
         ? {

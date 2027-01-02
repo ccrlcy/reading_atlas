@@ -1,7 +1,7 @@
 /**
  * Reading Atlas — Explore (Walk) mode controller (Milestone 1).
  *
- * - WASD / Arrow keys (desktop) + hairline virtual joystick (touch, see ui/joystick.ts)
+ * - WASD / Arrow keys (desktop) + hairline floating virtual joystick (touch, see ui/joystick.ts)
  * - Camera-relative movement inside the atrium bounds (x ±5.1, z ±12.8) with AABB
  *   collision against the eight reading tables and all 24 reading chairs.
  * - Smooth facing turn, gentle stride bob / lean (via ReaderCharacter hooks) and
@@ -9,6 +9,10 @@
  * - Third-person follow camera fed into CameraRig.updateFollow — the rig's own
  *   envelope clamp (y ≥ 0.55 marble floor, walls, laylight) still applies to
  *   every follow frame.
+ * - PR #16 — calm, decoupled camera: walking never auto-spins the camera behind the
+ *   reader. Camera yaw / pitch move only from a gentle manual drag (mouse anywhere on
+ *   the canvas; touch on the right half, leaving the lower-left zone to the joystick)
+ *   and ease toward the dragged target with exponential damping.
  */
 import * as THREE from 'three';
 import type { CameraRig } from '../scene/cameraRig';
@@ -64,22 +68,28 @@ export interface ExploreSnapshot {
   camY: number;
   camZ: number;
   camYaw: number;
+  camPitch: number;
   following: boolean;
   prompt: { id: string; kind: string; label: string } | null;
 }
 
 const CAM = {
-  dist: 3.35,
-  distSeated: 2.62,
-  height: 1.94,
-  heightSeated: 1.74,
-  side: 0.3,
-  sideSeated: 0.42,
+  dist: 4.4,
+  distSeated: 3.3,
   lookHeight: 1.16,
   lookHeightSeated: 0.92,
-  lookAhead: 0.55,
-  fov: 55
+  lookAhead: 0.35,
+  fov: 58,
+  pitch: 0.31,
+  pitchMin: 0.18,
+  pitchMax: 0.72,
+  yawPerPx: 0.0042,
+  pitchPerPx: 0.003,
+  angleLambda: 14
 } as const;
+
+/** Touch starts on the right half rotate the camera; the lower-left is the joystick. */
+const DRAG_RIGHT_HALF_RATIO = 0.5;
 
 const MOVE_KEYS = new Set([
   'KeyW',
@@ -141,7 +151,14 @@ export class ExploreController {
   private yaw: number;
   private targetYaw: number;
   private camYaw: number;
+  private camYawTarget: number;
+  private camPitch: number = CAM.pitch;
+  private camPitchTarget: number = CAM.pitch;
   private autoTurnYaw: number | null = null;
+  private readonly dragSurface: HTMLElement;
+  private dragPointerId: number | null = null;
+  private dragLastX = 0;
+  private dragLastY = 0;
   private hasWalked = false;
 
   private vx = 0;
@@ -180,10 +197,18 @@ export class ExploreController {
     this.yaw = reader.group.rotation.y;
     this.targetYaw = this.yaw;
     this.camYaw = this.yaw;
+    this.camYawTarget = this.camYaw;
+
+    // The Canvas the rig's OrbitControls listens on — camera drag lives on the same surface.
+    this.dragSurface = cameraRig.controls.domElement as HTMLElement;
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+    this.dragSurface.addEventListener('pointerdown', this.onDragPointerDown);
+    window.addEventListener('pointermove', this.onDragPointerMove);
+    window.addEventListener('pointerup', this.onDragPointerUp);
+    window.addEventListener('pointercancel', this.onDragPointerUp);
   }
 
   /* ---------------- public control ---------------- */
@@ -196,12 +221,16 @@ export class ExploreController {
       this.keys.clear();
       this.joyX = 0;
       this.joyY = 0;
+      this.dragPointerId = null;
       if (!this.hasWalked) {
         // First entry: turn to face down the central aisle (−Z) so the follow
         // camera opens onto the same hero view as the 01 Entrance preset.
         this.autoTurnYaw = Math.PI;
         this.targetYaw = Math.PI;
         this.camYaw = Math.PI;
+        this.camYawTarget = Math.PI;
+        this.camPitch = CAM.pitch;
+        this.camPitchTarget = CAM.pitch;
       }
       this.recomputePrompt(true);
     } else {
@@ -209,6 +238,7 @@ export class ExploreController {
       this.keys.clear();
       this.joyX = 0;
       this.joyY = 0;
+      this.dragPointerId = null;
       this.autoTurnYaw = null;
       this.vx = 0;
       this.vz = 0;
@@ -297,6 +327,7 @@ export class ExploreController {
       this.targetYaw = yaw;
       this.autoTurnYaw = null;
       this.camYaw = yaw;
+      this.camYawTarget = yaw;
     }
     this.vx = 0;
     this.vz = 0;
@@ -333,6 +364,43 @@ export class ExploreController {
 
   private onBlur = (): void => {
     this.keys.clear();
+    this.dragPointerId = null;
+  };
+
+  /* ---------------- manual camera drag ---------------- */
+
+  private onDragPointerDown = (e: PointerEvent): void => {
+    if (!this.active || !(this.cb.canAct?.() ?? true)) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.pointerType !== 'mouse') {
+      // Touch: only the right half rotates the camera; the lower-left zone is the joystick.
+      const rect = this.dragSurface.getBoundingClientRect();
+      if (e.clientX - rect.left < rect.width * DRAG_RIGHT_HALF_RATIO) return;
+    }
+    if (this.dragPointerId !== null) return;
+    this.dragPointerId = e.pointerId;
+    this.dragLastX = e.clientX;
+    this.dragLastY = e.clientY;
+  };
+
+  private onDragPointerMove = (e: PointerEvent): void => {
+    if (this.dragPointerId === null || e.pointerId !== this.dragPointerId) return;
+    const dx = e.clientX - this.dragLastX;
+    const dy = e.clientY - this.dragLastY;
+    this.dragLastX = e.clientX;
+    this.dragLastY = e.clientY;
+    this.camYawTarget -= dx * CAM.yawPerPx;
+    this.camPitchTarget = THREE.MathUtils.clamp(
+      this.camPitchTarget + dy * CAM.pitchPerPx,
+      CAM.pitchMin,
+      CAM.pitchMax
+    );
+  };
+
+  private onDragPointerUp = (e: PointerEvent): void => {
+    if (this.dragPointerId !== null && e.pointerId === this.dragPointerId) {
+      this.dragPointerId = null;
+    }
   };
 
   /* ---------------- per-frame update ---------------- */
@@ -421,26 +489,25 @@ export class ExploreController {
     this.reader.group.position.x = this.px;
     this.reader.group.position.z = this.pz;
 
-    // Follow camera yaw eases behind the reader (slightly faster when seated).
-    // While an idle auto-turn is still in flight, track its target instead of the
-    // in-between yaw so the camera does not swing the wrong way first.
-    const followRate = this.seated ? 3.4 : 2.6;
-    const followYaw = this.autoTurnYaw !== null ? this.autoTurnYaw : this.yaw;
-    this.camYaw += angleDelta(this.camYaw, followYaw) * (1 - Math.exp(-followRate * dt));
+    // Camera yaw / pitch are fully decoupled from walking: only the manual drag
+    // moves them. Ease toward the dragged target with calm exponential damping so
+    // the view glides and then settles without any carousel spin.
+    const angleK = 1 - Math.exp(-CAM.angleLambda * dt);
+    this.camYaw += angleDelta(this.camYaw, this.camYawTarget) * angleK;
+    this.camPitch += (this.camPitchTarget - this.camPitch) * angleK;
 
     const seatBlend = this.reader.getPose().seatBlend;
     const cfx = Math.sin(this.camYaw);
     const cfz = Math.cos(this.camYaw);
-    const crx = -cfz;
-    const crz = cfx;
     const dist = lerp(CAM.dist, CAM.distSeated, seatBlend);
-    const height = lerp(CAM.height, CAM.heightSeated, seatBlend);
-    const side = lerp(CAM.side, CAM.sideSeated, seatBlend);
     const lookH = lerp(CAM.lookHeight, CAM.lookHeightSeated, seatBlend);
+    const cosP = Math.cos(this.camPitch);
+    const sinP = Math.sin(this.camPitch);
+    const hDist = dist * cosP;
     this.desiredPos.set(
-      this.px - cfx * dist + crx * side,
-      Math.max(CAMERA_FLOOR_MIN_Y, height),
-      this.pz - cfz * dist + crz * side
+      this.px - cfx * hDist,
+      Math.max(CAMERA_FLOOR_MIN_Y, lookH + dist * sinP),
+      this.pz - cfz * hDist
     );
     this.desiredTarget.set(this.px + cfx * CAM.lookAhead, lookH, this.pz + cfz * CAM.lookAhead);
     this.cameraRig.updateFollow(this.desiredPos, this.desiredTarget, dt, CAM.fov);
@@ -514,6 +581,7 @@ export class ExploreController {
       camY: r(cam.y),
       camZ: r(cam.z),
       camYaw: r(this.camYaw),
+      camPitch: r(this.camPitch),
       following: this.cameraRig.isFollowing,
       prompt: this.prompt ? { id: this.prompt.id, kind: this.prompt.kind, label: this.prompt.label } : null
     };
@@ -523,5 +591,9 @@ export class ExploreController {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    this.dragSurface.removeEventListener('pointerdown', this.onDragPointerDown);
+    window.removeEventListener('pointermove', this.onDragPointerMove);
+    window.removeEventListener('pointerup', this.onDragPointerUp);
+    window.removeEventListener('pointercancel', this.onDragPointerUp);
   }
 }
