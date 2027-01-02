@@ -1073,13 +1073,20 @@ function isExhibitAllowed(
   return true; // 'public'
 }
 
+const CUSTOM_COLLECTION_ID_RE = /^col_[a-zA-Z0-9_-]{4,48}$/;
+
+function isValidCollectionTag(tag: unknown): tag is string {
+  return typeof tag === 'string' && (VALID_COLLECTION_TAGS.has(tag) || CUSTOM_COLLECTION_ID_RE.test(tag));
+}
+
 function exhibitionJson(
   row: ExhibitionJoinedRow | ExhibitionRow,
   creation: CreationRow | null,
   sources: CreationSourceRow[],
-  metaOverride?: Partial<ExhibitionMetaRow> | null
+  metaOverride?: Partial<ExhibitionMetaRow> | null,
+  collectionInfo?: { title?: string | null; description?: string | null } | null
 ): Record<string, unknown> {
-  const joined = row as Partial<ExhibitionJoinedRow>;
+  const joined = row as Partial<ExhibitionJoinedRow & { collection_title?: string | null; collection_description?: string | null }>;
   const pos = sanitizeExhibitionPosition(safeParseJson(row.position_json));
   const rawDisplayKind = metaOverride?.display_kind ?? joined.display_kind ?? row.exhibition_type;
   const displayKind =
@@ -1087,10 +1094,9 @@ function exhibitionJson(
       ? rawDisplayKind
       : row.exhibition_type;
   const rawCollection = metaOverride?.collection_tag ?? joined.collection_tag ?? 'my_writings';
-  const collectionTag =
-    typeof rawCollection === 'string' && VALID_COLLECTION_TAGS.has(rawCollection)
-      ? rawCollection
-      : 'my_writings';
+  const collectionTag = isValidCollectionTag(rawCollection) ? rawCollection : 'my_writings';
+  const collectionTitle = collectionInfo?.title ?? joined.collection_title ?? null;
+  const collectionDescription = collectionInfo?.description ?? joined.collection_description ?? null;
   const privacy = effectivePrivacyScope(row.visibility, metaOverride?.privacy_scope ?? joined.privacy_scope);
   const offset = {
     x: clampNum(metaOverride?.offset_x ?? joined.offset_x ?? 0, -4, 4),
@@ -1105,6 +1111,8 @@ function exhibitionJson(
     exhibitionType: row.exhibition_type,
     displayKind,
     collectionTag,
+    ...(collectionTitle ? { collectionTitle } : {}),
+    ...(collectionDescription ? { collectionDescription } : {}),
     privacy,
     privacyScope: privacy,
     slotKey: row.slot_key,
@@ -1145,9 +1153,11 @@ async function listJoinedExhibitions(
     SELECT e.id, e.owner_hash, e.creation_id, e.space_id, e.exhibition_type, e.slot_key, e.position_json,
            e.sort_order, e.visibility, e.created_at, e.updated_at,
            m.display_kind, m.collection_tag, m.privacy_scope,
-           m.offset_x, m.offset_y, m.offset_z, m.offset_rot_y
+           m.offset_x, m.offset_y, m.offset_z, m.offset_rot_y,
+           ec.title AS collection_title, ec.description AS collection_description
     FROM exhibitions e
     LEFT JOIN exhibition_metadata m ON m.exhibition_id = e.id
+    LEFT JOIN exhibition_collections ec ON ec.id = m.collection_tag AND ec.space_id = e.space_id
     WHERE e.space_id = ?
     ORDER BY e.sort_order ASC, e.created_at ASC`;
   const { results } = await db.prepare(sql).bind(spaceId).all<ExhibitionJoinedRow>();
@@ -1343,10 +1353,16 @@ async function createExhibitionRoute(
     typeof root.displayKind === 'string' && VALID_DISPLAY_KINDS.has(root.displayKind)
       ? root.displayKind
       : exhibitionType;
-  const collectionTagCreate =
-    typeof root.collectionTag === 'string' && VALID_COLLECTION_TAGS.has(root.collectionTag)
-      ? root.collectionTag
-      : 'my_writings';
+  const collectionTagCreate = isValidCollectionTag(root.collectionTag) ? root.collectionTag : 'my_writings';
+  if (CUSTOM_COLLECTION_ID_RE.test(collectionTagCreate)) {
+    const colRow = await db
+      .prepare('SELECT id, owner_hash, space_id FROM exhibition_collections WHERE id = ?')
+      .bind(collectionTagCreate)
+      .first<{ id: string; owner_hash: string; space_id: string }>();
+    if (!colRow || colRow.owner_hash !== owner.ownerHash || colRow.space_id !== spaceId) {
+      return fail(403, 'invalid_collection_reference');
+    }
+  }
   const rawOffCreate = asRecord(root.offset);
   const offCreate = {
     x: clampNum(rawOffCreate?.x, -4, 4),
@@ -1639,6 +1655,22 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
   if (segments.length === 4 && segments[0] === 'api' && segments[1] === 'spaces' && segments[3] === 'share') {
     if (method !== 'POST') return fail(405, 'method_not_allowed');
     return shareSpace(db, owner, decodeURIComponent(segments[2]), url.origin);
+  }
+
+  /* /api/spaces/:id/exhibition-collections (GET/POST owner-scoped) */
+  if (segments.length === 4 && segments[0] === 'api' && segments[1] === 'spaces' && segments[3] === 'exhibition-collections') {
+    const spaceId = decodeURIComponent(segments[2]);
+    if (method === 'GET') return listSpaceCollectionsRoute(db, owner.ownerHash, spaceId);
+    if (method === 'POST') return createSpaceCollectionRoute(request, db, owner.ownerHash, spaceId);
+    return fail(405, 'method_not_allowed');
+  }
+
+  /* /api/exhibition-collections/:id (PUT/DELETE owner-scoped) */
+  if (segments.length === 3 && segments[0] === 'api' && segments[1] === 'exhibition-collections') {
+    const colId = decodeURIComponent(segments[2]);
+    if (method === 'PUT') return updateCollectionRoute(request, db, owner.ownerHash, colId);
+    if (method === 'DELETE') return deleteCollectionRoute(db, owner.ownerHash, colId);
+    return fail(405, 'method_not_allowed');
   }
 
   /* /api/journal */
@@ -1993,6 +2025,201 @@ async function postExplorationJournalRoute(request: Request, db: D1Database, own
     .bind(id, owner, eventType, targetId, label, now)
     .run();
   return jsonResponse({ ok: true, id, occurredAt: now });
+}
+
+async function listSpaceCollectionsRoute(db: D1Database, ownerHash: string, spaceId: string): Promise<Response> {
+  if (!SPACE_ID_RE.test(spaceId)) return fail(400, 'invalid_id');
+  const space = await loadExhibitionSpace(db, spaceId);
+  if (!space) return fail(404, 'not_found');
+  if (space.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  const { results } = await db
+    .prepare(
+      'SELECT id, space_id, slug, title, description, sort_order, created_at, updated_at FROM exhibition_collections WHERE space_id = ? AND owner_hash = ? ORDER BY sort_order ASC, created_at ASC'
+    )
+    .bind(spaceId, ownerHash)
+    .all<{
+      id: string;
+      space_id: string;
+      slug: string;
+      title: string;
+      description: string;
+      sort_order: number;
+      created_at: string;
+      updated_at: string;
+    }>();
+
+  return jsonResponse({
+    ok: true,
+    spaceId,
+    collections: (results ?? []).map((r) => ({
+      id: r.id,
+      spaceId: r.space_id,
+      slug: r.slug,
+      title: r.title,
+      description: r.description,
+      sortOrder: r.sort_order,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at
+    }))
+  });
+}
+
+function cleanColTitle(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 24);
+}
+
+function cleanColDesc(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+async function createSpaceCollectionRoute(
+  request: Request,
+  db: D1Database,
+  ownerHash: string,
+  spaceId: string
+): Promise<Response> {
+  if (!SPACE_ID_RE.test(spaceId)) return fail(400, 'invalid_id');
+  const space = await loadExhibitionSpace(db, spaceId);
+  if (!space) return fail(404, 'not_found');
+  if (space.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  const body = await readExplorationJson<{ id?: unknown; title?: unknown; description?: unknown; sortOrder?: unknown }>(request);
+  if (!body || typeof body !== 'object') return fail(400, 'invalid_body');
+
+  const title = cleanColTitle(body.title);
+  if (!title) return fail(400, 'invalid_title');
+  const description = cleanColDesc(body.description ?? '');
+
+  const existing = await db
+    .prepare('SELECT id, title FROM exhibition_collections WHERE space_id = ? AND owner_hash = ?')
+    .bind(spaceId, ownerHash)
+    .all<{ id: string; title: string }>();
+  const rows = existing.results ?? [];
+  if (rows.length >= 12) return fail(409, 'too_many_collections', { max: 12 });
+  if (rows.some((r) => r.title.toLowerCase() === title.toLowerCase())) {
+    return fail(409, 'duplicate_collection_title');
+  }
+
+  const id =
+    typeof body.id === 'string' && CUSTOM_COLLECTION_ID_RE.test(body.id)
+      ? body.id
+      : `col_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const sortOrder =
+    typeof body.sortOrder === 'number' && Number.isFinite(body.sortOrder)
+      ? Math.max(0, Math.min(1000, Math.floor(body.sortOrder)))
+      : rows.length;
+  const now = new Date().toISOString();
+
+  await db
+    .prepare(
+      'INSERT INTO exhibition_collections (id, owner_hash, space_id, slug, title, description, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )
+    .bind(id, ownerHash, spaceId, id, title, description, sortOrder, now, now)
+    .run();
+
+  return jsonResponse(
+    {
+      ok: true,
+      collection: {
+        id,
+        spaceId,
+        slug: id,
+        title,
+        description,
+        sortOrder,
+        createdAt: now,
+        updatedAt: now
+      }
+    },
+    201
+  );
+}
+
+async function updateCollectionRoute(
+  request: Request,
+  db: D1Database,
+  ownerHash: string,
+  colId: string
+): Promise<Response> {
+  if (!CUSTOM_COLLECTION_ID_RE.test(colId)) return fail(400, 'invalid_id');
+  const existing = await db
+    .prepare('SELECT id, owner_hash, space_id, slug, title, description, sort_order, created_at FROM exhibition_collections WHERE id = ?')
+    .bind(colId)
+    .first<{
+      id: string;
+      owner_hash: string;
+      space_id: string;
+      slug: string;
+      title: string;
+      description: string;
+      sort_order: number;
+      created_at: string;
+    }>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  const body = await readExplorationJson<{ title?: unknown; description?: unknown; sortOrder?: unknown }>(request);
+  if (!body || typeof body !== 'object') return fail(400, 'invalid_body');
+
+  const title = body.title !== undefined ? cleanColTitle(body.title) : existing.title;
+  if (!title) return fail(400, 'invalid_title');
+  const description = body.description !== undefined ? cleanColDesc(body.description) : existing.description;
+  const sortOrder =
+    body.sortOrder !== undefined && typeof body.sortOrder === 'number' && Number.isFinite(body.sortOrder)
+      ? Math.max(0, Math.min(1000, Math.floor(body.sortOrder)))
+      : existing.sort_order;
+
+  const dup = await db
+    .prepare('SELECT id FROM exhibition_collections WHERE space_id = ? AND id != ? AND LOWER(title) = LOWER(?)')
+    .bind(existing.space_id, colId, title)
+    .first<{ id: string }>();
+  if (dup) return fail(409, 'duplicate_collection_title');
+
+  const now = new Date().toISOString();
+  await db
+    .prepare('UPDATE exhibition_collections SET title = ?, description = ?, sort_order = ?, updated_at = ? WHERE id = ? AND owner_hash = ?')
+    .bind(title, description, sortOrder, now, colId, ownerHash)
+    .run();
+
+  return jsonResponse({
+    ok: true,
+    collection: {
+      id: existing.id,
+      spaceId: existing.space_id,
+      slug: existing.slug,
+      title,
+      description,
+      sortOrder,
+      createdAt: existing.created_at,
+      updatedAt: now
+    }
+  });
+}
+
+async function deleteCollectionRoute(db: D1Database, ownerHash: string, colId: string): Promise<Response> {
+  if (!CUSTOM_COLLECTION_ID_RE.test(colId)) return fail(400, 'invalid_id');
+  const existing = await db
+    .prepare('SELECT id, owner_hash, space_id FROM exhibition_collections WHERE id = ?')
+    .bind(colId)
+    .first<{ id: string; owner_hash: string; space_id: string }>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  const now = new Date().toISOString();
+  // Move any linked exhibitions in this space to default `my_writings` (never delete exhibits or creations)
+  await db
+    .prepare("UPDATE exhibition_metadata SET collection_tag = 'my_writings', updated_at = ? WHERE collection_tag = ? AND owner_hash = ?")
+    .bind(now, colId, ownerHash)
+    .run();
+  await db
+    .prepare('DELETE FROM exhibition_collections WHERE id = ? AND owner_hash = ?')
+    .bind(colId, ownerHash)
+    .run();
+
+  return jsonResponse({ ok: true, deleted: colId, fallbackCollection: 'my_writings' });
 }
 
 const worker = {

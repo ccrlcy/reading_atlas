@@ -10,6 +10,7 @@
  * a scrollable editorial column (long essays and reviews scroll smoothly).
  */
 import { kindMeta } from '../creator/types';
+import { listCustomCollectionsForSpace } from '../exhibition/collectionStore';
 import {
   effectiveDisplayKind,
   effectivePrivacy,
@@ -130,7 +131,8 @@ export class ExhibitionReaderDrawer implements ManagedDrawer {
     const { exhibition, creation, authorLabel } = item;
     const dKind = effectiveDisplayKind(exhibition);
     const typeMeta = exhibitionDisplayKindMeta(dKind);
-    const colMeta = exhibitionCollectionMeta(exhibition.collectionTag);
+    const customCols = listCustomCollectionsForSpace(exhibition.spaceId);
+    const colMeta = exhibitionCollectionMeta(exhibition.collectionTag, customCols, exhibition.collectionTitle);
     const privacy = effectivePrivacy(exhibition);
     const visLabel = privacyLabelKo(privacy);
 

@@ -18,6 +18,7 @@ import type { LibrarySpaceManager } from '../library/LibrarySpaceManager';
 import {
   EXHIBITION_COLLECTIONS,
   EXHIBITION_DISPLAY_KIND_META,
+  MAX_CUSTOM_COLLECTIONS_PER_SPACE,
   displayKindToBaseType,
   effectiveDisplayKind,
   effectivePrivacy,
@@ -27,6 +28,7 @@ import {
   isExhibitionDisplayKind,
   isExhibitionPrivacy,
   privacyLabelKo,
+  type Exhibition,
   type ExhibitionCollectionId,
   type ExhibitionDisplayItem,
   type ExhibitionDisplayKind,
@@ -35,6 +37,7 @@ import {
   type ExhibitionVisibility
 } from '../exhibition/types';
 import * as exhibitionStore from '../exhibition/exhibitionStore';
+import * as collectionStore from '../exhibition/collectionStore';
 import * as creationStore from '../creator/creationStore';
 import { kindMeta, type Creation } from '../creator/types';
 import {
@@ -42,7 +45,11 @@ import {
   listSlotOptions,
   resolveExhibitionPosition
 } from '../exhibition/slots';
-import { deleteExhibitionFromCloud } from '../sync/cloudSync';
+import {
+  deleteCustomCollectionFromCloud,
+  deleteExhibitionFromCloud,
+  pushCustomCollectionToCloud
+} from '../sync/cloudSync';
 import type { DrawerManager, ManagedDrawer } from './drawerManager';
 
 export interface ExhibitionManagerCallbacks {
@@ -80,7 +87,7 @@ interface AddDraft {
   creationId: string | null;
   exhibitionType: ExhibitionType;
   displayKind: ExhibitionDisplayKind;
-  collectionTag: ExhibitionCollectionId;
+  collectionTag: string;
   slotKey: string;
   visibility: ExhibitionVisibility;
   privacy: ExhibitionPrivacy;
@@ -120,6 +127,9 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
   private visitorView = false;
   private addOpen = false;
   private pendingDeleteId: string | null = null;
+  private colPanelOpen = false;
+  private editingColId: string | null = null;
+  private pendingDeleteColId: string | null = null;
   private draft: AddDraft = {
     creationId: null,
     exhibitionType: 'frame',
@@ -158,6 +168,9 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
     this.element.querySelector('[data-exm-close]')?.addEventListener('click', () => this.drawers.close());
     this.bodyEl.addEventListener('click', (e) => this.handleClick(e));
     this.bodyEl.addEventListener('change', (e) => this.handleChange(e));
+    collectionStore.subscribeCustomCollections(() => {
+      if (this.openState) this.render();
+    });
 
     exhibitionStore.subscribeExhibitions(() => {
       if (this.openState) this.render();
@@ -329,6 +342,7 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
 
       <div class="exm__toolbar">
         <button class="exm__add" type="button" data-exm-add aria-expanded="${this.addOpen ? 'true' : 'false'}">+ 전시물 추가</button>
+        <button class="exm__visitor${this.colPanelOpen ? ' is-active' : ''}" type="button" data-exm-col-toggle aria-pressed="${this.colPanelOpen ? 'true' : 'false'}">컬렉션 관리</button>
         <button class="exm__visitor${this.visitorView ? ' is-active' : ''}" type="button" data-exm-visitor aria-pressed="${this.visitorView ? 'true' : 'false'}">
           <span class="exm__visitor-dot" aria-hidden="true"></span>방문자 관점 보기
         </button>
@@ -338,6 +352,7 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
           ? `<div class="exm__notice" data-exm-visitor-notice>방문자 관점 — 비공개 전시물 ${privateCount}개가 숨겨졌습니다. 방문자에게는 공개 전시물 ${visible.length}개만 보입니다.</div>`
           : ''
       }
+      ${this.colPanelOpen ? this.renderCollectionsPanel(all) : ''}
       ${this.addOpen ? this.renderAddForm(creations) : ''}
 
       <div class="exm__list" data-exm-list>${cardsHtml}</div>
@@ -350,7 +365,8 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
     const creation = creationStore.getCreation(ex.creationId);
     const dKind = effectiveDisplayKind(ex);
     const typeMeta = exhibitionDisplayKindMeta(dKind);
-    const colMeta = exhibitionCollectionMeta(ex.collectionTag);
+    const customCols = this.spaceId ? collectionStore.listCustomCollectionsForSpace(this.spaceId) : [];
+    const colMeta = exhibitionCollectionMeta(ex.collectionTag, customCols, ex.collectionTitle);
     const privacy = effectivePrivacy(ex);
     const occupied = this.occupiedSlots(ex.id);
     const options = listSlotOptions(ex.exhibitionType, this.spaceType, this.placements());
@@ -368,9 +384,14 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
     const bodyText = creation ? excerptOf(creation.body) : 'CREATOR STUDIO에서 삭제되었거나 아직 동기화되지 않은 글입니다.';
     const isPrivate = privacy === 'private';
     const off = ex.offset ?? { x: 0, y: 0, z: 0, rotY: 0 };
-    const colOptions = EXHIBITION_COLLECTIONS.map(
-      (c) => `<option value="${c.id}" ${c.id === (ex.collectionTag ?? 'my_writings') ? 'selected' : ''}>${escapeHtml(c.labelKo)}</option>`
-    ).join('');
+    const colOptions = [
+      ...EXHIBITION_COLLECTIONS.map(
+        (c) => `<option value="${c.id}" ${c.id === (ex.collectionTag ?? 'my_writings') ? 'selected' : ''}>${escapeHtml(c.labelKo)}</option>`
+      ),
+      ...customCols.map(
+        (c) => `<option value="${escapeHtml(c.id)}" ${c.id === ex.collectionTag ? 'selected' : ''}>${escapeHtml(c.title)} (나의 컬렉션)</option>`
+      )
+    ].join('');
 
     return `
       <article class="exm-card${isPrivate ? ' is-private' : ''}" data-exm-card="${escapeHtml(ex.id)}" data-exhibition-id="${escapeHtml(
@@ -435,6 +456,96 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
     `;
   }
 
+  private renderCollectionsPanel(all: Exhibition[]): string {
+    const customCols = collectionStore.listCustomCollectionsForSpace(this.spaceId ?? '');
+    const countByCol = new Map<string, number>();
+    for (const ex of all) {
+      const tag = ex.collectionTag ?? 'my_writings';
+      countByCol.set(tag, (countByCol.get(tag) ?? 0) + 1);
+    }
+    const defaultRows = EXHIBITION_COLLECTIONS.map(
+      (c) => `
+        <li class="exm-col-row exm-col-row--builtin">
+          <div class="exm-col-row__info">
+            <span class="exm-col-row__name">${escapeHtml(c.labelKo)}</span>
+            <span class="exm-col-row__meta">${escapeHtml(c.labelEn)} · 기본</span>
+          </div>
+          <span class="exm-col-row__count">${countByCol.get(c.id) ?? 0}점</span>
+        </li>
+      `
+    ).join('');
+
+    const customRows =
+      customCols.length === 0
+        ? `<p class="exm__hint">아직 만든 컬렉션이 없습니다. 최대 ${MAX_CUSTOM_COLLECTIONS_PER_SPACE}개까지 추가할 수 있습니다.</p>`
+        : `<ul class="exm-cols__list">${customCols
+            .map((c) => {
+              const cnt = countByCol.get(c.id) ?? 0;
+              if (this.editingColId === c.id) {
+                return `
+                  <li class="exm-col-row is-editing" data-exm-col-row="${escapeHtml(c.id)}">
+                    <div class="exm-col-form">
+                      <input type="text" class="exm-col-input" data-exm-col-edit-title="${escapeHtml(c.id)}" value="${escapeHtml(c.title)}" maxlength="24" placeholder="컬렉션 이름 (1~24자)" />
+                      <input type="text" class="exm-col-input" data-exm-col-edit-desc="${escapeHtml(c.id)}" value="${escapeHtml(c.description)}" maxlength="80" placeholder="간단한 설명 (최대 80자)" />
+                      <div class="exm-col-form__actions">
+                        <button type="button" class="lib-btn lib-btn--primary" data-exm-col-save="${escapeHtml(c.id)}">저장</button>
+                        <button type="button" class="lib-btn" data-exm-col-cancel>취소</button>
+                      </div>
+                    </div>
+                  </li>
+                `;
+              }
+              return `
+                <li class="exm-col-row" data-exm-col-row="${escapeHtml(c.id)}">
+                  <div class="exm-col-row__info">
+                    <span class="exm-col-row__name">${escapeHtml(c.title)}</span>
+                    ${c.description ? `<span class="exm-col-row__desc">${escapeHtml(c.description)}</span>` : ''}
+                  </div>
+                  <div class="exm-col-row__right">
+                    <span class="exm-col-row__count">${cnt}점</span>
+                    <button type="button" class="exm__linkbtn" data-exm-col-edit="${escapeHtml(c.id)}">수정</button>
+                    <button type="button" class="exm__linkbtn is-danger" data-exm-col-del="${escapeHtml(c.id)}">삭제</button>
+                  </div>
+                  ${
+                    this.pendingDeleteColId === c.id
+                      ? `<div class="exm-col-confirm" data-exm-col-confirm="${escapeHtml(c.id)}">
+                           <p>컬렉션만 삭제됩니다. <strong>연결된 전시물(${cnt}점)은 ‘직접 쓴 글’로 이동하고, 원본 글은 유지됩니다.</strong></p>
+                           <div class="exm-col-confirm__actions">
+                             <button type="button" class="lib-btn lib-btn--danger" data-exm-col-del-confirm="${escapeHtml(c.id)}">삭제하기</button>
+                             <button type="button" class="lib-btn" data-exm-col-del-cancel>취소</button>
+                           </div>
+                         </div>`
+                      : ''
+                  }
+                </li>
+              `;
+            })
+            .join('')}</ul>`;
+
+    const atLimit = customCols.length >= MAX_CUSTOM_COLLECTIONS_PER_SPACE;
+    return `
+      <section class="exm-cols" data-exm-cols>
+        <div class="exm__form-head">
+          <strong>전시 컬렉션 관리 (${customCols.length}/${MAX_CUSTOM_COLLECTIONS_PER_SPACE})</strong>
+          <button class="exm__linkbtn" type="button" data-exm-col-toggle>닫기</button>
+        </div>
+        <div class="exm__step"><span>01</span> 나의 컬렉션</div>
+        ${customRows}
+        <div class="exm__step"><span>02</span> 새 컬렉션 만들기</div>
+        <div class="exm-col-form">
+          <input type="text" class="exm-col-input" data-exm-col-new-title maxlength="24" placeholder="새 컬렉션 이름 (예: 철학과 사상)" ${atLimit ? 'disabled' : ''} />
+          <input type="text" class="exm-col-input" data-exm-col-new-desc maxlength="80" placeholder="간단한 설명 (선택, 최대 80자)" ${atLimit ? 'disabled' : ''} />
+          <div class="exm-col-form__actions">
+            <button type="button" class="lib-btn lib-btn--primary" data-exm-col-create ${atLimit ? 'disabled' : ''}>컬렉션 추가</button>
+          </div>
+          ${atLimit ? `<p class="exm__hint is-warn">사용자 컬렉션은 공간당 최대 ${MAX_CUSTOM_COLLECTIONS_PER_SPACE}개까지 만들 수 있습니다.</p>` : ''}
+        </div>
+        <div class="exm__step"><span>03</span> 기본 컬렉션 (삭제 불가)</div>
+        <ul class="exm-cols__list">${defaultRows}</ul>
+      </section>
+    `;
+  }
+
   private renderAddForm(creations: Creation[]): string {
     const occupied = this.occupiedSlots();
     const slots = listSlotOptions(this.draft.exhibitionType, this.spaceType, this.placements());
@@ -474,9 +585,15 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
       `
     ).join('');
 
-    const collectionOptions = EXHIBITION_COLLECTIONS.map(
-      (c) => `<option value="${c.id}" ${this.draft.collectionTag === c.id ? 'selected' : ''}>${escapeHtml(c.labelKo)} · ${escapeHtml(c.labelEn)}</option>`
-    ).join('');
+    const customCols = collectionStore.listCustomCollectionsForSpace(this.spaceId ?? '');
+    const collectionOptions = [
+      ...EXHIBITION_COLLECTIONS.map(
+        (c) => `<option value="${c.id}" ${this.draft.collectionTag === c.id ? 'selected' : ''}>${escapeHtml(c.labelKo)} · ${escapeHtml(c.labelEn)}</option>`
+      ),
+      ...customCols.map(
+        (c) => `<option value="${escapeHtml(c.id)}" ${this.draft.collectionTag === c.id ? 'selected' : ''}>${escapeHtml(c.title)} · 나의 컬렉션</option>`
+      ),
+    ].join('');
 
     const slotOptions = slots
       .map((o) => {
@@ -564,6 +681,88 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
     }
     if (hit('[data-exm-visitor]')) {
       this.setVisitorView(!this.visitorView);
+      return;
+    }
+    if (hit('[data-exm-col-toggle]')) {
+      this.colPanelOpen = !this.colPanelOpen;
+      this.editingColId = null;
+      this.pendingDeleteColId = null;
+      this.render();
+      return;
+    }
+    if (hit('[data-exm-col-create]')) {
+      const sid = this.spaceId ?? '';
+      if (!sid) return;
+      const titleEl = this.element.querySelector<HTMLInputElement>('[data-exm-col-new-title]');
+      const descEl = this.element.querySelector<HTMLInputElement>('[data-exm-col-new-desc]');
+      const title = titleEl?.value ?? '';
+      const description = descEl?.value ?? '';
+      const res = collectionStore.createCustomCollection({ spaceId: sid, title, description });
+      if (!res.ok) {
+        return;
+      }
+      void pushCustomCollectionToCloud(res.collection, false).then((ok) => {
+        if (ok) collectionStore.markCustomCollectionSynced(res.collection.id);
+      });
+      this.render();
+      return;
+    }
+    const editColBtn = hit('[data-exm-col-edit]');
+    if (editColBtn) {
+      this.editingColId = editColBtn.dataset.exmColEdit ?? null;
+      this.pendingDeleteColId = null;
+      this.render();
+      return;
+    }
+    if (hit('[data-exm-col-cancel]')) {
+      this.editingColId = null;
+      this.render();
+      return;
+    }
+    const saveColBtn = hit('[data-exm-col-save]');
+    if (saveColBtn) {
+      const colId = saveColBtn.dataset.exmColSave;
+      const sid = this.spaceId ?? '';
+      if (colId && sid) {
+        const titleEl = this.element.querySelector<HTMLInputElement>(`[data-exm-col-edit-title="${colId}"]`);
+        const descEl = this.element.querySelector<HTMLInputElement>(`[data-exm-col-edit-desc="${colId}"]`);
+        const res = collectionStore.updateCustomCollection(colId, {
+          title: titleEl?.value ?? '',
+          description: descEl?.value ?? '',
+        });
+        if (!res.ok) {
+          return;
+        }
+        this.editingColId = null;
+        void pushCustomCollectionToCloud(res.collection, true).then((ok) => {
+          if (ok) collectionStore.markCustomCollectionSynced(res.collection.id);
+        });
+        this.render();
+      }
+      return;
+    }
+    const delColBtn = hit('[data-exm-col-del]');
+    if (delColBtn) {
+      const colId = delColBtn.dataset.exmColDel ?? null;
+      this.pendingDeleteColId = this.pendingDeleteColId === colId ? null : colId;
+      this.editingColId = null;
+      this.render();
+      return;
+    }
+    if (hit('[data-exm-col-del-cancel]')) {
+      this.pendingDeleteColId = null;
+      this.render();
+      return;
+    }
+    const delColConfirm = hit('[data-exm-col-del-confirm]');
+    if (delColConfirm) {
+      const colId = delColConfirm.dataset.exmColDelConfirm;
+      if (colId) {
+        collectionStore.deleteCustomCollection(colId);
+        this.pendingDeleteColId = null;
+        void deleteCustomCollectionFromCloud(colId);
+        this.render();
+      }
       return;
     }
     const pickCreation = hit('[data-exm-pick-creation]');
@@ -673,7 +872,7 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
       const id = target.dataset.exmCardCollection ?? '';
       const next = (target as HTMLSelectElement).value;
       if (id && isExhibitionCollectionId(next)) {
-        exhibitionStore.updateExhibition(id, { collectionTag: next });
+        exhibitionStore.updateExhibition(id, { collectionTag: next as ExhibitionCollectionId });
       }
       return;
     }
@@ -728,7 +927,7 @@ export class ExhibitionManagerDrawer implements ManagedDrawer {
       creationId: creation.id,
       exhibitionType: this.draft.exhibitionType,
       displayKind: this.draft.displayKind,
-      collectionTag: this.draft.collectionTag,
+      collectionTag: this.draft.collectionTag as ExhibitionCollectionId,
       slotKey: slot.key,
       position: resolveExhibitionPosition(slot.key, this.spaceType, this.placements()),
       sortOrder: list.reduce((max, e) => Math.max(max, e.sortOrder + 1), 0),
