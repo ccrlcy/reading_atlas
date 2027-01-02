@@ -1652,6 +1652,15 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
   ) {
     return listProjectItemsRoute(request, db, decodeURIComponent(segments[2]));
   }
+  if (
+    segments.length === 4 &&
+    segments[0] === 'api' &&
+    segments[1] === 'exhibition-projects' &&
+    segments[3] === 'layout' &&
+    method === 'GET'
+  ) {
+    return getProjectLayoutRoute(request, db, decodeURIComponent(segments[2]));
+  }
 
   /* Everything below this line is owner-scoped. */
   const rawToken = request.headers.get('X-Owner-Token');
@@ -1829,6 +1838,16 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
     const itemId = decodeURIComponent(segments[4]);
     if (method === 'PUT') return updateProjectItemRoute(request, db, owner.ownerHash, projectId, itemId);
     if (method === 'DELETE') return deleteProjectItemRoute(db, owner.ownerHash, projectId, itemId);
+    return fail(405, 'method_not_allowed');
+  }
+  if (segments.length === 4 && segments[0] === 'api' && segments[1] === 'exhibition-projects' && segments[3] === 'layout') {
+    if (method === 'PUT') return putProjectLayoutRoute(request, db, owner.ownerHash, decodeURIComponent(segments[2]));
+    return fail(405, 'method_not_allowed');
+  }
+  if (segments.length === 5 && segments[0] === 'api' && segments[1] === 'exhibition-projects' && segments[3] === 'layout') {
+    if (method === 'DELETE') {
+      return deleteProjectPlacementRoute(db, owner.ownerHash, decodeURIComponent(segments[2]), decodeURIComponent(segments[4]));
+    }
     return fail(405, 'method_not_allowed');
   }
 
@@ -3212,6 +3231,204 @@ async function deleteProjectItemRoute(db: D1Database, ownerHash: string, project
     .bind(itemId, projectId, ownerHash)
     .run();
   return jsonResponse({ ok: true, deleted: itemId, sourcePreserved: true });
+}
+
+/* ------------------------------------------------------------------ */
+/* 3D Exhibition Builder Layout routes (Phase 2)                       */
+/* ------------------------------------------------------------------ */
+
+const BUILDER_DISPLAY_KINDS = new Set(['bookshelf', 'frame', 'writing_frame', 'lectern', 'display_table']);
+const MAX_PLACEMENTS_PER_PROJECT = 80;
+
+interface BuilderLayoutRow {
+  id: string;
+  exhibition_id: string;
+  item_id: string;
+  owner_hash: string;
+  display_kind: string;
+  pos_x: number;
+  pos_y: number;
+  pos_z: number;
+  rot_y: number;
+  scale: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function clampFinite(raw: unknown, fallback: number, min: number, max: number): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return fallback;
+  return Number(Math.max(min, Math.min(max, raw)).toFixed(4));
+}
+
+function layoutJson(row: BuilderLayoutRow, item?: ProjectItemRow | null): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    id: row.id,
+    exhibitionId: row.exhibition_id,
+    itemId: row.item_id,
+    displayKind: row.display_kind,
+    posX: row.pos_x,
+    posY: row.pos_y,
+    posZ: row.pos_z,
+    rotY: row.rot_y,
+    scale: row.scale,
+    sortOrder: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+  if (item) {
+    out.sourceType = item.source_type;
+    out.sourceId = item.source_id;
+    out.sourceLabel = item.source_label;
+  }
+  return out;
+}
+
+async function getProjectLayoutRoute(request: Request, db: D1Database, projectId: string): Promise<Response> {
+  if (!CORE_ID_RE.test(projectId)) return fail(400, 'invalid_id');
+  const project = await db.prepare('SELECT * FROM exhibition_projects WHERE id = ?').bind(projectId).first<ProjectRow>();
+  if (!project) return fail(404, 'not_found');
+
+  const callerHash = await optionalOwnerHash(request);
+  const isOwner = callerHash !== null && callerHash === project.owner_hash;
+  if (!isOwner && !(await canVisitorReadProject(request, db, project))) {
+    return fail(404, 'not_found');
+  }
+
+  const layoutRes = await db
+    .prepare('SELECT * FROM exhibition_builder_layouts WHERE exhibition_id = ? ORDER BY sort_order ASC, created_at ASC')
+    .bind(projectId)
+    .all<BuilderLayoutRow>();
+  const itemRes = await db
+    .prepare('SELECT * FROM exhibition_project_items WHERE exhibition_id = ?')
+    .bind(projectId)
+    .all<ProjectItemRow>();
+  const itemMap = new Map<string, ProjectItemRow>();
+  for (const it of itemRes.results ?? []) itemMap.set(it.id, it);
+
+  const placements: Record<string, unknown>[] = [];
+  for (const row of layoutRes.results ?? []) {
+    const item = itemMap.get(row.item_id) ?? null;
+    if (!isOwner) {
+      if (!item) continue;
+      if (!(await isItemPubliclyAuthorized(db, project.owner_hash, item))) continue;
+    }
+    placements.push(layoutJson(row, item));
+  }
+
+  return jsonResponse({ ok: true, exhibitionId: projectId, isOwner, placements });
+}
+
+async function putProjectLayoutRoute(request: Request, db: D1Database, ownerHash: string, projectId: string): Promise<Response> {
+  if (!CORE_ID_RE.test(projectId)) return fail(400, 'invalid_id');
+  const project = await db
+    .prepare('SELECT id, owner_hash FROM exhibition_projects WHERE id = ?')
+    .bind(projectId)
+    .first<{ id: string; owner_hash: string }>();
+  if (!project) return fail(404, 'not_found');
+  if (project.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return fail(400, 'invalid_json');
+  }
+  if (!Array.isArray(body.placements)) return fail(400, 'invalid_placements');
+  if (body.placements.length > MAX_PLACEMENTS_PER_PROJECT) return fail(400, 'placement_limit_exceeded');
+
+  const itemRes = await db
+    .prepare('SELECT id, owner_hash FROM exhibition_project_items WHERE exhibition_id = ?')
+    .bind(projectId)
+    .all<{ id: string; owner_hash: string }>();
+  const validItems = new Set<string>();
+  for (const r of itemRes.results ?? []) {
+    if (r.owner_hash === ownerHash) validItems.add(r.id);
+  }
+
+  const now = new Date().toISOString();
+  const seenIds = new Set<string>();
+  const cleaned: BuilderLayoutRow[] = [];
+
+  for (let i = 0; i < body.placements.length; i++) {
+    const raw = body.placements[i] as Record<string, unknown> | null;
+    if (!raw || typeof raw !== 'object') return fail(400, 'invalid_placement');
+    const itemId = typeof raw.itemId === 'string' ? raw.itemId.trim() : '';
+    if (!itemId || !validItems.has(itemId)) return fail(403, 'invalid_or_forbidden_item');
+    const displayKind = typeof raw.displayKind === 'string' && BUILDER_DISPLAY_KINDS.has(raw.displayKind) ? raw.displayKind : 'frame';
+    let id = typeof raw.id === 'string' && CORE_ID_RE.test(raw.id) ? raw.id : genCoreId('plc');
+    if (seenIds.has(id)) id = genCoreId('plc');
+    seenIds.add(id);
+
+    cleaned.push({
+      id,
+      exhibition_id: projectId,
+      item_id: itemId,
+      owner_hash: ownerHash,
+      display_kind: displayKind,
+      pos_x: clampFinite(raw.posX, 0, -12, 12),
+      pos_y: clampFinite(raw.posY, 0, 0, 5),
+      pos_z: clampFinite(raw.posZ, 0, -12, 12),
+      rot_y: clampFinite(raw.rotY, 0, -Math.PI * 2, Math.PI * 2),
+      scale: clampFinite(raw.scale, 1, 0.5, 2.0),
+      sort_order: i,
+      created_at: now,
+      updated_at: now
+    });
+  }
+
+  // Replace only layout placements for this exhibition. Source items/creations/journals are untouched.
+  await db
+    .prepare('DELETE FROM exhibition_builder_layouts WHERE exhibition_id = ? AND owner_hash = ?')
+    .bind(projectId, ownerHash)
+    .run();
+  for (const row of cleaned) {
+    await db
+      .prepare(
+        `INSERT INTO exhibition_builder_layouts
+          (id, exhibition_id, item_id, owner_hash, display_kind, pos_x, pos_y, pos_z, rot_y, scale, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        row.id,
+        row.exhibition_id,
+        row.item_id,
+        row.owner_hash,
+        row.display_kind,
+        row.pos_x,
+        row.pos_y,
+        row.pos_z,
+        row.rot_y,
+        row.scale,
+        row.sort_order,
+        row.created_at,
+        row.updated_at
+      )
+      .run();
+  }
+
+  return jsonResponse({ ok: true, exhibitionId: projectId, placements: cleaned.map((r) => layoutJson(r)) });
+}
+
+async function deleteProjectPlacementRoute(
+  db: D1Database,
+  ownerHash: string,
+  projectId: string,
+  placementId: string
+): Promise<Response> {
+  if (!CORE_ID_RE.test(projectId) || !CORE_ID_RE.test(placementId)) return fail(400, 'invalid_id');
+  const existing = await db
+    .prepare('SELECT id, owner_hash FROM exhibition_builder_layouts WHERE id = ? AND exhibition_id = ?')
+    .bind(placementId, projectId)
+    .first<{ id: string; owner_hash: string }>();
+  if (!existing) return fail(404, 'not_found');
+  if (existing.owner_hash !== ownerHash) return fail(403, 'forbidden');
+
+  await db
+    .prepare('DELETE FROM exhibition_builder_layouts WHERE id = ? AND exhibition_id = ? AND owner_hash = ?')
+    .bind(placementId, projectId, ownerHash)
+    .run();
+  return jsonResponse({ ok: true, deleted: placementId, sourcePreserved: true });
 }
 
 const worker = {

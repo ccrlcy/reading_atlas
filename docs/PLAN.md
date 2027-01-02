@@ -397,3 +397,19 @@
   - Playwright 데스크톱/모바일 브라우저 UI 테스트: **NOT TESTED**
   - 실제 iOS/Android 기기 테스트: **NOT TESTED**
 - **Phase 2 대기:** 3D 자유 배치 편집기, 독립 전시관 3D 씬 네비게이션, 큐레이터 노트/동선
+
+## Exhibition Creation Phase 2 — 3D Exhibition Builder (`feature/exhibition-builder-3d`)
+
+- **상태:** 구현 완료 · PR 검토 대기 (자동 병합/라이브 배포/원격 D1 적용 미실행)
+- **기준 커밋:** `main` @ `ba45dda`
+- **신규 마이그레이션:** `migrations/0007_exhibition_builder_layouts.sql` (`exhibition_builder_layouts`, 기존 `0001`~`0006` 무변경)
+- **주요 기능:**
+  - `3D 전시실 열기` 진입 (`ExhibitionGalleryView` — `PERSONAL_LIBRARY` 및 `INDEPENDENT_VENUE` 갤러리 룸)
+  - 기존 `ExhibitionObjects`(`bookshelf`/`frame`/`writing_frame`/`lectern`/`display_table`) 및 65본 `ReaderCharacter`(`readerRig`) 재사용
+  - 제작 모드: 이동(X/Y/Z)·회전(Y)·크기(Scale `0.5~2.0`)·그리드 스냅(`0.25m`)·정렬(벽/중앙)·복제·삭제(배치만 제거, 원본 보존)·Undo/Redo(`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`)·D1 저장/불러오기
+  - 관람 모드: 편집 툴바 숨김, 65본 캐릭터 이동(WASD/방향키/모바일 터치 D-pad), 전시물 클릭 열람
+- **검증:**
+  - `npm run build`: **PASS** (0 errors)
+  - 로컬 `node:sqlite` 배치 CRUD·범위 클램프·Undo/Redo·소유권 `403`·비공개 필터·원본 보존 테스트: **PASS**
+  - Playwright PC(1280×720) / 모바일(390×844) 캡처 검증: **NOT TESTED**
+  - 실제 iOS/Android 기기 테스트: **NOT TESTED**

@@ -231,3 +231,26 @@ Phase 1 is complete only when all acceptance criteria are evidenced by tests or 
   - Browser / Playwright desktop & mobile UI check: **NOT TESTED** in this run
   - Remote D1 migration / Worker deployment: **NOT EXECUTED** (requires explicit approval)
 - **Next (Phase 2 — 3D Exhibition Builder):** free placement/transform editor, independent 3D venue navigation, undo/redo, and Playwright desktop/mobile E2E verification.
+
+## 14. Phase 2 Implementation Record (`feature/exhibition-builder-3d`)
+
+> Status: Implemented locally, PR pending review (not merged, not deployed, remote D1 migration NOT applied).
+
+- **Additive migration:** `migrations/0007_exhibition_builder_layouts.sql`
+  - `exhibition_builder_layouts` (`id`, `exhibition_id`, `item_id`, `owner_hash`, `display_kind`, `pos_x`, `pos_y`, `pos_z`, `rot_y`, `scale`, `sort_order`, timestamps)
+  - Existing `0001`–`0006` tables remain untouched.
+- **Worker API (`worker/index.ts`):**
+  - `GET /api/exhibition-projects/:id/layout` (optional token; reuses `canVisitorReadProject` & `isItemPubliclyAuthorized`)
+  - `PUT /api/exhibition-projects/:id/layout` (owner-scoped; clamps bounds, verifies `item_id` ownership)
+  - `DELETE /api/exhibition-projects/:id/layout/:placementId` (owner-scoped; preserves `exhibition_project_items`, `creations`, `journals`)
+- **Client & 3D Scene:**
+  - `src/exhibition/builderTypes.ts`, `src/exhibition/builderHistory.ts`, `src/exhibition/builderStore.ts`
+  - `src/scene/ExhibitionGalleryView.ts` (reuses `createExhibitionObject`/`disposeExhibitionObject` and 65-bone `ReaderCharacter`)
+  - Entry wired in `src/ui/exhibitionCorePanel.ts` (`3D 전시실 열기`)
+  - Responsive CSS added in `src/style.css` (`.exb-*`)
+- **Verification:**
+  - `npm run build` (`tsc --noEmit && tsc --noEmit -p tsconfig.worker.json && vite build`): **PASS** (0 errors, 4.45s)
+  - Local `node:sqlite` layout CRUD, bounds clamp, Undo/Redo, ownership `403`, `PRIVATE`/`VISITORS`/private-source filtering, and source preservation tests: **PASS**
+  - Playwright PC (1280×720) & Mobile (390×844) screenshot capture: **NOT TESTED**
+  - Physical iOS/Android device test: **NOT TESTED**
+  - Remote D1 `0007` migration / Worker deployment: **NOT EXECUTED**

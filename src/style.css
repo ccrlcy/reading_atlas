@@ -8351,3 +8351,214 @@ body.ui-hidden .quest-hud {
     flex-direction: column;
   }
 }
+
+/* 3D Exhibition Builder & Gallery Viewer (Phase 2) */
+.exb-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: #eae3d7;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.exb-canvas-wrap {
+  position: absolute;
+  inset: 0;
+}
+
+.exb-canvas-wrap canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.exb-ui {
+  position: relative;
+  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 10px 12px;
+  box-sizing: border-box;
+}
+
+.exb-topbar,
+.exb-dock,
+.exb-view-pad,
+.exb-reader-card,
+.exb-status {
+  pointer-events: auto;
+}
+
+.exb-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(246, 242, 234, 0.92);
+  border: 1px solid rgba(28, 25, 22, 0.16);
+}
+
+.exb-topbar__title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.exb-topbar__title strong {
+  font-size: 14px;
+  color: var(--ink, #1c1916);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.exb-topbar__title span {
+  font-size: 11px;
+  color: rgba(28, 25, 22, 0.65);
+}
+
+.exb-topbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.exb-status {
+  align-self: center;
+  padding: 6px 12px;
+  font-size: 12px;
+  background: rgba(246, 242, 234, 0.94);
+  border: 1px solid rgba(27, 67, 50, 0.3);
+  color: var(--emerald, #1b4332);
+}
+
+.exb-status.is-error {
+  border-color: rgba(153, 27, 27, 0.4);
+  color: #7f1d1d;
+}
+
+.exb-dock,
+.exb-view-pad {
+  background: rgba(246, 242, 234, 0.94);
+  border: 1px solid rgba(28, 25, 22, 0.16);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.exb-dock__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.exb-dock__tools .is-active {
+  border-color: var(--emerald, #1b4332);
+  color: var(--emerald, #1b4332);
+  font-weight: 600;
+}
+
+.exb-select {
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  border: 1px solid rgba(28, 25, 22, 0.22);
+  background: #fff;
+  color: var(--ink, #1c1916);
+  border-radius: 0;
+}
+
+.exb-dock__sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px 12px;
+  font-size: 11px;
+  color: var(--ink, #1c1916);
+}
+
+.exb-dock__sliders label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.exb-dock__sliders input[type='range'] {
+  flex: 1 1 auto;
+  min-width: 60px;
+}
+
+.exb-hint {
+  margin: 0;
+  font-size: 11px;
+  color: rgba(28, 25, 22, 0.65);
+}
+
+.exb-view-pad {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.exb-dpad {
+  display: flex;
+  gap: 6px;
+}
+
+.exb-reader-card {
+  align-self: center;
+  max-width: min(380px, 92vw);
+  background: rgba(246, 242, 234, 0.97);
+  border: 1px solid rgba(28, 25, 22, 0.2);
+  padding: 14px 16px;
+}
+
+.exb-reader-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.exb-reader-card h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: var(--ink, #1c1916);
+}
+
+.exb-reader-card p {
+  margin: 0;
+  font-size: 12px;
+  color: rgba(28, 25, 22, 0.72);
+}
+
+@media (max-width: 480px) {
+  .exb-ui {
+    padding: 6px;
+  }
+  .exb-topbar {
+    padding: 6px 8px;
+  }
+  .exb-dock {
+    padding: 8px;
+  }
+  .exb-dock__sliders {
+    grid-template-columns: 1fr 1fr;
+  }
+}
